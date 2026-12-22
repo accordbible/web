@@ -1,0 +1,21 @@
+{
+  "host": "0.0.0.0",
+  "port": 33377,
+  "data_root": "/path/to/accordbible",
+  "public_url": "https://accordbible.example.com",
+  "custom_access_token": "",
+  "custom_access_agents": ["agy", "codex"],
+  "developer_access_token": "",
+  "developer_access_agents": ["agy", "codex", "grok", "claude"],
+  "developer_data_token": "",
+  "session_secret": "",
+  "google_client_id": "",
+  "google_client_secret": "",
+  "google_redirect_uri": "https://accordbible.example.com/auth/google/callback",
+  "sync_on_start": true,
+  "sync_audio": true,
+  "audio_english_accent": "american",
+  "audio_chinese_accent": "mandarin",
+  "audio_modules": [],
+  "rate_limit_per_min": 240
+}

@@ -1,0 +1,21 @@
+{
+  "name": "AccordBible",
+  "short_name": "AccordBible",
+  "description": "Fast, responsive, original-language Bible study web application",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#1976D2",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/appicon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+services:
+  accordbible-web:
+    build: .
+    container_name: accordbible-web
+    restart: unless-stopped
+    ports:
+      - "${ACCORDBIBLE_PORT:-33377}:33377"
+    volumes:
+      - accordbible_data:/data/accordbible
+    environment:
+      ACCORDBIBLE_PORT: "33377"
+      ACCORDBIBLE_PUBLIC_URL: "${ACCORDBIBLE_PUBLIC_URL:-}"
+      ACCORDBIBLE_CUSTOM_TOKEN: "${ACCORDBIBLE_CUSTOM_TOKEN:-}"
+      ACCORDBIBLE_AGENT_TOKEN: "${ACCORDBIBLE_AGENT_TOKEN:-}"
+      ACCORDBIBLE_DEVELOPER_DATA_TOKEN: "${ACCORDBIBLE_DEVELOPER_DATA_TOKEN:-}"
+      ACCORDBIBLE_SESSION_SECRET: "${ACCORDBIBLE_SESSION_SECRET:-}"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      GOOGLE_REDIRECT_URI: "${GOOGLE_REDIRECT_URI:-}"
+      ACCORDBIBLE_SYNC_AUDIO: "${ACCORDBIBLE_SYNC_AUDIO:-true}"
+
+volumes:
+  accordbible_data:
