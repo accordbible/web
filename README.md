@@ -6,6 +6,30 @@ Built on the same pure-Go SQLite engine and responsive Vue 3 + Quasar interface 
 
 ---
 
+## Download Latest Release
+
+Pre-built standalone binaries are published on [GitHub Releases (Latest)](https://github.com/accordbible/web/releases/latest). Every link below always points to the latest release:
+
+| Platform | Architecture | Direct Download (Always Latest) |
+| :--- | :--- | :--- |
+| **Linux** | x86_64 (`amd64`) | [accordbible-web-linux-amd64](https://github.com/accordbible/web/releases/latest/download/accordbible-web-linux-amd64) |
+| **Linux** | ARM64 (`arm64`) | [accordbible-web-linux-arm64](https://github.com/accordbible/web/releases/latest/download/accordbible-web-linux-arm64) |
+| **macOS** | Universal (Apple Silicon + Intel) | [accordbible-web-darwin-universal](https://github.com/accordbible/web/releases/latest/download/accordbible-web-darwin-universal) |
+| **macOS** | Apple Silicon (`arm64`) | [accordbible-web-darwin-arm64](https://github.com/accordbible/web/releases/latest/download/accordbible-web-darwin-arm64) |
+| **macOS** | Intel (`amd64`) | [accordbible-web-darwin-amd64](https://github.com/accordbible/web/releases/latest/download/accordbible-web-darwin-amd64) |
+| **Windows** | x86_64 (`amd64`) | [accordbible-web-windows-amd64.exe](https://github.com/accordbible/web/releases/latest/download/accordbible-web-windows-amd64.exe) |
+| **Windows** | ARM64 (`arm64`) | [accordbible-web-windows-arm64.exe](https://github.com/accordbible/web/releases/latest/download/accordbible-web-windows-arm64.exe) |
+
+Quick install on a Linux x86_64 server:
+
+```bash
+curl -fL https://github.com/accordbible/web/releases/latest/download/accordbible-web-linux-amd64 -o accordbible-web
+chmod +x accordbible-web
+./accordbible-web
+```
+
+---
+
 ## Privacy & Your Data (Zero Server-Side User Storage)
 
 AccordBible Web is designed so the server **never stores your personal study data**:
@@ -191,3 +215,7 @@ When at least one access token is configured on the server, access is enforced p
 ```bash
 docker compose up --build -d
 ```
+
+## License
+
+<a href="https://github.com/accordbible/web">AccordBible Web App</a> © 2026 by <a href="https://github.com/accordbible">Eliran Wong</a> is licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International</a><img src="https://mirrors.creativecommons.org/presskit/icons/cc.svg" alt="" style="max-width: 1em;max-height:1em;margin-left: .2em;"><img src="https://mirrors.creativecommons.org/presskit/icons/by.svg" alt="" style="max-width: 1em;max-height:1em;margin-left: .2em;"><img src="https://mirrors.creativecommons.org/presskit/icons/nc.svg" alt="" style="max-width: 1em;max-height:1em;margin-left: .2em;"><img src="https://mirrors.creativecommons.org/presskit/icons/sa.svg" alt="" style="max-width: 1em;max-height:1em;margin-left: .2em;">
