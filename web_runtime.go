@@ -17,19 +17,23 @@ type eventMessage struct {
 
 type eventBus struct {
 	mu      sync.RWMutex
-	clients map[chan eventMessage]struct{}
+	clients map[chan eventMessage]string // value is scope: "", "developer", or "custom"
 }
 
 func newEventBus() *eventBus {
 	return &eventBus{
-		clients: map[chan eventMessage]struct{}{},
+		clients: map[chan eventMessage]string{},
 	}
 }
 
 func (b *eventBus) Subscribe() chan eventMessage {
+	return b.SubscribeScope("")
+}
+
+func (b *eventBus) SubscribeScope(scope string) chan eventMessage {
 	ch := make(chan eventMessage, 64)
 	b.mu.Lock()
-	b.clients[ch] = struct{}{}
+	b.clients[ch] = strings.TrimSpace(scope)
 	b.mu.Unlock()
 	return ch
 }
@@ -42,10 +46,18 @@ func (b *eventBus) Unsubscribe(ch chan eventMessage) {
 }
 
 func (b *eventBus) Emit(event string, args ...any) {
+	b.EmitScoped("", event, args...)
+}
+
+func (b *eventBus) EmitScoped(scope, event string, args ...any) {
 	msg := eventMessage{Event: event, Args: args}
+	scope = strings.TrimSpace(scope)
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	for ch := range b.clients {
+	for ch, clientScope := range b.clients {
+		if scope != "" && clientScope != "" && clientScope != scope {
+			continue
+		}
 		select {
 		case ch <- msg:
 		default:
@@ -55,6 +67,10 @@ func (b *eventBus) Emit(event string, args ...any) {
 
 func (a *App) emit(event string, args ...any) {
 	if a.events != nil {
+		if event == "workspace:event" && strings.TrimSpace(a.agentScope) != "" {
+			a.events.EmitScoped(a.agentScope, event, args...)
+			return
+		}
 		a.events.Emit(event, args...)
 	}
 }

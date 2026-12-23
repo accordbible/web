@@ -1267,7 +1267,8 @@ function canManageFile(id: string) {
   if (lower === 'readme.md' || lower.endsWith('/readme.md')) return false
   if (lower === 'docs' || lower.startsWith('docs/')) return false
   if (lower === 'images/timelines' || lower.startsWith('images/timelines/')) return false
-  return ['biblemate/', 'bibles/', 'export/', 'images/', 'notes/'].some((r) => lower.startsWith(r) && lower.length > r.length)
+  if (String(store.settings.remote_agent_url || '').trim()) return true
+  return ['studies/', 'biblemate/', 'bibles/', 'export/', 'images/', 'notes/'].some((r) => lower.startsWith(r) && lower.length > r.length)
 }
 
 function createNoteFile() {

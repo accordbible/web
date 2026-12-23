@@ -570,57 +570,75 @@ func syncPodcast(ctx context.Context, req Request, report *Report, emit func(Pro
 }
 
 func syncWorkspace(ctx context.Context, req Request, report *Report, emit func(Progress)) error {
+	targets := []string{
+		filepath.Join(req.UserDir, "agentic-workspace"),
+		filepath.Join(req.UserDir, "agentic-workspace-custom"),
+	}
+	for _, wsDir := range targets {
+		_ = os.MkdirAll(filepath.Join(wsDir, "studies"), 0o755)
+		_ = os.MkdirAll(filepath.Join(wsDir, "images"), 0o755)
+	}
+
 	blobs, err := listBlobs(ctx, workspaceRepo, branchMain)
 	if err != nil {
 		return err
 	}
 	var zipSHA string
 	for _, item := range blobs {
-		if item.Path == "manual_setup.zip" {
+		if item.Path == workspaceArchive {
 			zipSHA = item.SHA
 			break
 		}
 	}
 	if zipSHA == "" {
-		return fmt.Errorf("manual_setup.zip was not found")
+		return fmt.Errorf("%s was not found in %s", workspaceArchive, workspaceRepo)
 	}
-	manifest := loadManifest(req.UserDir)
-	recorded, has := manifest["manual_setup.zip"]
-	_, markerErr := os.Stat(filepath.Join(req.UserDir, "AGENTS.md"))
-	action := ResolveAction(markerErr == nil, false, recorded.Parts, has, []string{zipSHA})
-	// AGENTS.md stands in for the unpacked workspace. An existing workspace
-	// with no recorded version is accepted, then upgraded only when GitHub changes.
-	if action == "seed" {
-		manifest["manual_setup.zip"] = signature{Parts: []string{zipSHA}}
-		if err := saveManifest(req.UserDir, manifest); err != nil {
+
+	var tmpName string
+	defer func() {
+		if tmpName != "" {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	for _, wsDir := range targets {
+		manifest := loadManifest(wsDir)
+		recorded, has := manifest[workspaceArchive]
+		_, markerErr := os.Stat(filepath.Join(wsDir, "AGENTS.md"))
+		action := ResolveAction(markerErr == nil, false, recorded.Parts, has, []string{zipSHA})
+		if action == "seed" {
+			manifest[workspaceArchive] = signature{Parts: []string{zipSHA}}
+			if err := saveManifest(wsDir, manifest); err != nil {
+				return err
+			}
+			report.Seeded++
+			continue
+		}
+		if action == "skip" {
+			report.Skipped++
+			continue
+		}
+		if tmpName == "" {
+			emit(Progress{Phase: "workspace", Action: action, Index: 1, Total: 1, Name: workspaceArchive})
+			tmp, err := os.CreateTemp("", "accordbible-workspace-*.zip")
+			if err != nil {
+				return err
+			}
+			tmpName = tmp.Name()
+			tmp.Close()
+			if err := downloadTo(ctx, workspaceRepo, branchMain, workspaceArchive, tmpName, nil); err != nil {
+				return err
+			}
+		}
+		if err := installWorkspace(tmpName, wsDir); err != nil {
 			return err
 		}
-		report.Seeded++
-		return nil
+		manifest[workspaceArchive] = signature{Parts: []string{zipSHA}}
+		if err := saveManifest(wsDir, manifest); err != nil {
+			return err
+		}
+		report.Changed++
 	}
-	if action == "skip" {
-		report.Skipped++
-		return nil
-	}
-	emit(Progress{Phase: "workspace", Action: action, Index: 1, Total: 1, Name: "manual_setup.zip"})
-	tmp, err := os.CreateTemp("", "biblemate-workspace-*.zip")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	tmp.Close()
-	defer os.Remove(tmpName)
-	if err := downloadTo(ctx, workspaceRepo, branchMain, "manual_setup.zip", tmpName, nil); err != nil {
-		return err
-	}
-	if err := installWorkspace(tmpName, req.UserDir); err != nil {
-		return err
-	}
-	manifest["manual_setup.zip"] = signature{Parts: []string{zipSHA}}
-	if err := saveManifest(req.UserDir, manifest); err != nil {
-		return err
-	}
-	report.Changed++
 	return nil
 }
 

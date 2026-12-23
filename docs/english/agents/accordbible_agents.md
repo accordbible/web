@@ -42,22 +42,19 @@ Session IDs are captured from `session_id`, `sessionId`, `conversation_id`, `con
 
 ---
 
-## 2. Direct API Streaming (`StreamAIChat` & `streamDirectAI`)
+## 2. Workspace Isolation & Session Scoping
 
-In addition to the four CLI backends, `internal/ai/client.go` includes a pure-Go HTTP SSE client supporting:
-- `openai` (default `gpt-4o-mini`)
-- `anthropic` (default `claude-3-7-sonnet-latest`)
-- `gemini` / `googleai` / `genai` (default `gemini-2.5-flash`)
-- `ollama` (default `http://localhost:11434/api/chat`, `llama3.2`)
-- OpenAI-compatible presets: `groq` (`llama-3.3-70b-versatile`), `xai` (`grok-3-latest`), `deepseek` (`deepseek-chat`), `mistral` (`mistral-large-latest`), `openrouter` (`openai/gpt-4o-mini`), or a custom `api_endpoint`.
+Server-hosted agents run inside two completely separate workspace directories under `data_root` (`~/accordbible/` by default):
+- **Developer Access Token / Local Open Mode:** `~/accordbible/agentic-workspace/` (`scope: "developer"`)
+- **Custom Access Token:** `~/accordbible/agentic-workspace-custom/` (`scope: "custom"`)
 
-`StreamAIChat(streamID, messages)` emits `ai:chunk` and `ai:done` events, while `StreamWorkspacePrompt(...)` emits `workspace:event` messages over the WebSocket `/events` stream.
+Both workspaces share read-only Bible databases under `~/accordbible/data/` (and `~/accordbible/data_custom/`), while keeping study outputs (`studies/`), notes, images, CLI sessions, process-group cancellation (`CancelScope`), and `/events` WebSocket streams strictly isolated.
 
 ---
 
 ## 3. Workspace Catalog: Personas, Skills & Slash Commands
 
-`LoadAgentCatalog(workspace, backend)` reads metadata directly from the backend's hidden folder inside `data_root`:
+`LoadAgentCatalog(workspace, backend)` reads metadata directly from the backend's hidden folder inside the active workspace (`agentic-workspace` or `agentic-workspace-custom`):
 
 - **Personas**: level-2 (`## `) headings parsed from `<folder>/agents.md`. `"Auto"` is always listed first.
 - **Skills**: subdirectories inside `<folder>/skills/` (excluding dotfiles). `"Auto"` is always listed first. When a specific skill is chosen, `AgentInstructions()` instructs the agent to read `<folder>/skills/<skill>/SKILL.md` before answering.

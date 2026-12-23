@@ -189,7 +189,7 @@ func keepWorkspaceFile(rel string, destExists bool) bool {
 		root = rel[:i]
 	}
 	switch root {
-	case "notes", "export", "data", "data_custom":
+	case "studies", "images", "notes", "export", "biblemate", "data", "data_custom":
 		return !destExists
 	default:
 		return true

@@ -31,35 +31,90 @@ type StreamRequest struct {
 	Temperature float64   `json:"temperature"`
 }
 
+type activeRun struct {
+	cancel context.CancelFunc
+	cmd    *exec.Cmd
+}
+
 type Client struct {
 	mu       sync.Mutex
 	cancel   context.CancelFunc
-	sessions map[string]string
+	runs     map[string]*activeRun // keyed by workspace scope ("developer", "custom", etc.)
+	sessions map[string]string     // keyed by scope + ":" + backend
 }
 
 func NewClient() *Client {
-	return &Client{}
+	return &Client{
+		runs:     map[string]*activeRun{},
+		sessions: map[string]string{},
+	}
+}
+
+func normalizeScope(scope string) string {
+	s := strings.TrimSpace(scope)
+	if s == "" {
+		return "default"
+	}
+	return s
+}
+
+func scopedSessionKey(scope, backend string) string {
+	return normalizeScope(scope) + ":" + backend
 }
 
 func (c *Client) Cancel() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cancel != nil {
-		c.cancel()
-		c.cancel = nil
+	cancel := c.cancel
+	c.cancel = nil
+	var toStop []*activeRun
+	for k, run := range c.runs {
+		toStop = append(toStop, run)
+		delete(c.runs, k)
+	}
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	for _, run := range toStop {
+		if run.cmd != nil {
+			killProcessGroup(run.cmd)
+		}
+		if run.cancel != nil {
+			run.cancel()
+		}
 	}
 }
 
-func (c *Client) session(backend string) string {
+// CancelScope stops only the active agent process group for the given workspace scope
+// so custom access users cannot cancel developer runs (and vice versa).
+func (c *Client) CancelScope(scope string) {
+	key := normalizeScope(scope)
+	c.mu.Lock()
+	run, ok := c.runs[key]
+	if ok {
+		delete(c.runs, key)
+	}
+	c.mu.Unlock()
+	if ok && run != nil {
+		if run.cmd != nil {
+			killProcessGroup(run.cmd)
+		}
+		if run.cancel != nil {
+			run.cancel()
+		}
+	}
+}
+
+func (c *Client) session(scope, backend string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sessions == nil {
 		return ""
 	}
-	return c.sessions[backend]
+	return c.sessions[scopedSessionKey(scope, backend)]
 }
 
-func (c *Client) rememberSession(backend, id string) {
+func (c *Client) rememberSession(scope, backend, id string) {
 	if backend == "" || id == "" {
 		return
 	}
@@ -68,14 +123,19 @@ func (c *Client) rememberSession(backend, id string) {
 	if c.sessions == nil {
 		c.sessions = map[string]string{}
 	}
-	c.sessions[backend] = id
+	c.sessions[scopedSessionKey(scope, backend)] = id
 }
 
-// ClearSession forgets a resumed CLI conversation so the next prompt starts fresh.
+// ClearSession forgets a resumed CLI conversation for the default scope.
 func (c *Client) ClearSession(backend string) {
+	c.ClearSessionScope("default", backend)
+}
+
+// ClearSessionScope forgets a resumed CLI conversation for a specific workspace scope.
+func (c *Client) ClearSessionScope(scope, backend string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.sessions, backend)
+	delete(c.sessions, scopedSessionKey(scope, backend))
 }
 
 func (c *Client) StreamChat(parentCtx context.Context, req StreamRequest, onChunk func(string)) (string, error) {
@@ -392,10 +452,14 @@ func streamOllama(ctx context.Context, req StreamRequest, onChunk func(string)) 
 	return full.String(), scanner.Err()
 }
 
-// StreamWorkspaceCLI runs one of the four signed-in CLIs in the BibleMate
-// workspace and streams parsed events. persona and skill are optional ("Auto"
-// leaves the choice to the workspace instructions).
+// StreamWorkspaceCLI runs one of the four signed-in CLIs in the default workspace scope.
 func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, backend, prompt, persona, skill string, onEvent func(kind, content string)) error {
+	return c.StreamWorkspaceCLIScoped(parentCtx, "default", workspaceDir, backend, prompt, persona, skill, onEvent)
+}
+
+// StreamWorkspaceCLIScoped runs one of the four signed-in CLIs in an isolated workspace
+// scope (e.g. "developer" vs "custom") with process-group termination and scoped sessions.
+func (c *Client) StreamWorkspaceCLIScoped(parentCtx context.Context, scope, workspaceDir, backend, prompt, persona, skill string, onEvent func(kind, content string)) error {
 	id, err := NormalizeBackend(backend)
 	if err != nil {
 		return err
@@ -404,12 +468,24 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 	if bin == "" {
 		return fmt.Errorf("%s CLI (%s) was not found. Install it, sign in, and try again", backendLabel(id), id)
 	}
-	c.Cancel()
+	scope = normalizeScope(scope)
+	c.CancelScope(scope)
 	ctx, cancel := context.WithCancel(parentCtx)
+	run := &activeRun{cancel: cancel}
 	c.mu.Lock()
-	c.cancel = cancel
+	if c.runs == nil {
+		c.runs = map[string]*activeRun{}
+	}
+	c.runs[scope] = run
 	c.mu.Unlock()
-	defer c.Cancel()
+	defer func() {
+		cancel()
+		c.mu.Lock()
+		if c.runs[scope] == run {
+			delete(c.runs, scope)
+		}
+		c.mu.Unlock()
+	}()
 
 	// Grok and Claude keep the typed text as the request. Their workspace
 	// guidance goes to --rules and --append-system-prompt. A leading slash
@@ -422,7 +498,7 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 	}
 	promptFile := ""
 	if id == "grok" {
-		f, ferr := os.CreateTemp("", "biblemate-grok-*.txt")
+		f, ferr := os.CreateTemp("", "accordbible-grok-*.txt")
 		if ferr != nil {
 			return ferr
 		}
@@ -435,13 +511,13 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 		promptFile = f.Name()
 		defer os.Remove(promptFile)
 	}
-	args, stdin, err := PlanWorkspaceLaunch(id, workspaceDir, launchPrompt, c.session(id), promptFile, rules)
+	args, stdin, err := PlanWorkspaceLaunch(id, workspaceDir, launchPrompt, c.session(scope, id), promptFile, rules)
 	if err != nil {
 		return err
 	}
 	finalPath := ""
 	if id == "codex" {
-		dir, derr := os.MkdirTemp("", "biblemate-codex-final-")
+		dir, derr := os.MkdirTemp("", "accordbible-codex-final-")
 		if derr != nil {
 			return derr
 		}
@@ -450,8 +526,12 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 		args = insertCodexOutput(args, finalPath)
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
+	configureProcessGroup(cmd)
 	cmd.Dir = workspaceDir
 	cmd.Env = agentCommandEnv()
+	if strings.TrimSpace(os.Getenv("ACCORDBIBLE_HOME")) == "" {
+		cmd.Env = append(cmd.Env, "ACCORDBIBLE_HOME="+filepath.Dir(workspaceDir))
+	}
 	if id == "grok" {
 		cmd.Env = append(cmd.Env, "GROK_DISABLE_AUTOUPDATER=1")
 	}
@@ -468,10 +548,24 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 		return err
 	}
 
+	c.mu.Lock()
+	run.cmd = cmd
+	c.mu.Unlock()
+
+	stopWatch := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			killProcessGroup(cmd)
+		case <-stopWatch:
+		}
+	}()
+	defer close(stopWatch)
+
 	onEvent("log", "starting "+id+"\n")
 	var agyState *agyLiveState
 	if id == "agy" {
-		resumeID := c.session(id)
+		resumeID := c.session(scope, id)
 		floor := 0
 		if resumeID != "" {
 			if maxIdx := maxAgyStepIndex(resumeID, agyDataDirs()); maxIdx >= 0 {
@@ -524,7 +618,7 @@ func (c *Client) StreamWorkspaceCLI(parentCtx context.Context, workspaceDir, bac
 			continue
 		}
 		if sid := sessionIDFromEvent(obj); sid != "" {
-			c.rememberSession(id, sid)
+			c.rememberSession(scope, id, sid)
 			if agyState != nil {
 				agyState.note(obj)
 			}

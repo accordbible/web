@@ -36,7 +36,7 @@ type WorkspaceDoc struct {
 }
 
 func (a *App) ListWorkspaceFiles() []WorkspaceNode {
-	nodes := listWorkspaceTree(a.cfg.UserDir)
+	nodes := listWorkspaceTree(a.workspaceDir())
 	if nodes == nil {
 		return []WorkspaceNode{}
 	}
@@ -44,7 +44,7 @@ func (a *App) ListWorkspaceFiles() []WorkspaceNode {
 }
 
 func (a *App) ReadWorkspaceFile(rel string) (WorkspaceDoc, error) {
-	doc, err := readWorkspaceDoc(a.cfg.UserDir, rel)
+	doc, err := readWorkspaceDoc(a.workspaceDir(), rel)
 	if err != nil {
 		return WorkspaceDoc{}, err
 	}
@@ -53,9 +53,9 @@ func (a *App) ReadWorkspaceFile(rel string) (WorkspaceDoc, error) {
 }
 
 // ReadAgentFileLink opens a path from an Agents reply in the same reader as the file tree.
-// A relative path starts at ~/biblemate. An absolute path or a file URL names the file itself.
+// A relative path starts at the active agentic workspace.
 func (a *App) ReadAgentFileLink(href string) (WorkspaceDoc, error) {
-	return readAgentFileLink(a.cfg.UserDir, href)
+	return readAgentFileLink(a.workspaceDir(), href)
 }
 
 // AgentLink is what a pink link in an Agents reply should open.
@@ -74,7 +74,30 @@ type AgentLink struct {
 
 // ResolveAgentLink opens a scripture link in the Bible and a file link in the study reader.
 func (a *App) ResolveAgentLink(href, label string) (AgentLink, error) {
-	return resolveAgentLink(a.cfg.UserDir, href, label, a.cfg.GetSettings().UiLanguage)
+	return resolveAgentLink(a.workspaceDir(), href, label, a.cfg.GetSettings().UiLanguage)
+}
+
+// ResolveScriptureLink parses a scripture reference or web URL without touching server disk.
+// Used by BYO remote agent clients so clicking scripture links still jumps to the Bible pane.
+func (a *App) ResolveScriptureLink(href, label string) (AgentLink, error) {
+	lang := a.cfg.GetSettings().UiLanguage
+	for _, candidate := range agentLinkCandidates(href, label) {
+		if looksLikeAgentFile(candidate) {
+			continue
+		}
+		if b, c, v, ok := parseAgentVerse(candidate, lang); ok {
+			return AgentLink{Kind: "bible", Book: b, Chapter: c, Verse: v}, nil
+		}
+	}
+	raw := strings.TrimSpace(href)
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "mailto:") || strings.HasPrefix(raw, "//") {
+		if strings.HasPrefix(raw, "//") {
+			raw = "https:" + raw
+		}
+		return AgentLink{Kind: "url", URL: raw}, nil
+	}
+	return AgentLink{}, fmt.Errorf("not a scripture link")
 }
 
 func isNotesWorkspacePath(rel string) bool {
@@ -83,7 +106,7 @@ func isNotesWorkspacePath(rel string) bool {
 }
 
 func (a *App) SaveWorkspaceFile(rel, content string) error {
-	err := saveWorkspaceMarkdown(a.cfg.UserDir, rel, content)
+	err := saveWorkspaceMarkdown(a.workspaceDir(), rel, content)
 	if err == nil && isNotesWorkspacePath(rel) {
 		a.onNotesDiskChange()
 	}
@@ -91,7 +114,7 @@ func (a *App) SaveWorkspaceFile(rel, content string) error {
 }
 
 func (a *App) DeleteWorkspaceFile(rel string) error {
-	err := deleteWorkspaceFile(a.cfg.UserDir, rel)
+	err := deleteWorkspaceFile(a.workspaceDir(), rel)
 	if err == nil && isNotesWorkspacePath(rel) {
 		a.onNotesDiskChange()
 	}
@@ -99,7 +122,7 @@ func (a *App) DeleteWorkspaceFile(rel string) error {
 }
 
 func (a *App) RenameWorkspaceFile(oldRel, newRel string) (string, error) {
-	next, err := renameWorkspaceFile(a.cfg.UserDir, oldRel, newRel)
+	next, err := renameWorkspaceFile(a.workspaceDir(), oldRel, newRel)
 	if err == nil && (isNotesWorkspacePath(oldRel) || isNotesWorkspacePath(next)) {
 		a.onNotesDiskChange()
 	}
@@ -107,7 +130,7 @@ func (a *App) RenameWorkspaceFile(oldRel, newRel string) (string, error) {
 }
 
 func (a *App) RevealWorkspaceFile(rel string) error {
-	full, err := workspaceFile(a.cfg.UserDir, rel)
+	full, err := workspaceFile(a.workspaceDir(), rel)
 	if err != nil {
 		return err
 	}
@@ -118,15 +141,16 @@ func (a *App) RevealWorkspaceFile(rel string) error {
 }
 
 func (a *App) ExportWorkspaceFile(rel string) (string, error) {
-	full, err := workspaceFile(a.cfg.UserDir, rel)
+	wsDir := a.workspaceDir()
+	full, err := workspaceFile(wsDir, rel)
 	if err != nil {
 		home, _ := os.UserHomeDir()
-		gotRel, gotFull, rerr := resolveAgentFile(a.cfg.UserDir, rel, home)
+		gotRel, gotFull, rerr := resolveAgentFile(wsDir, rel, home)
 		if rerr != nil {
 			return "", err
 		}
 		if gotRel != "" {
-			full, err = workspaceFile(a.cfg.UserDir, gotRel)
+			full, err = workspaceFile(wsDir, gotRel)
 			if err != nil {
 				return "", err
 			}
@@ -148,7 +172,7 @@ func (a *App) ExportWorkspaceFile(rel string) (string, error) {
 
 func listWorkspaceTree(root string) []WorkspaceNode {
 	var nodes []WorkspaceNode
-	for _, folder := range []string{"biblemate", "bibles", "images", "export", "docs", "notes"} {
+	for _, folder := range []string{"studies", "biblemate", "bibles", "images", "export", "docs", "notes"} {
 		full := filepath.Join(root, folder)
 		info, err := os.Stat(full)
 		if err != nil || !info.IsDir() {
@@ -183,7 +207,7 @@ func workspaceNode(root, rel string) (WorkspaceNode, bool) {
 				children = append(children, child)
 			}
 		}
-		sortWorkspaceNodes(children, strings.HasPrefix(rel, "biblemate"))
+		sortWorkspaceNodes(children, strings.HasPrefix(rel, "studies") || strings.HasPrefix(rel, "biblemate"))
 		return WorkspaceNode{ID: filepath.ToSlash(rel), Label: name, Dir: true, Children: children}, true
 	}
 	if !workspaceFileVisible(rel) {
@@ -204,7 +228,7 @@ func workspaceFileVisible(rel string) bool {
 		return strings.HasSuffix(base, ".png") || strings.HasSuffix(base, ".jpg") || strings.HasSuffix(base, ".jpeg") || strings.HasSuffix(base, ".md")
 	case "export":
 		return strings.HasSuffix(base, ".md") || strings.HasSuffix(base, ".docx")
-	case "docs", "biblemate", "bibles", "notes":
+	case "docs", "studies", "biblemate", "bibles", "notes":
 		return strings.HasSuffix(base, ".md")
 	default:
 		return false
@@ -367,37 +391,15 @@ func looksLikeAgentFile(s string) bool {
 
 func readAgentFileLink(root, href string) (WorkspaceDoc, error) {
 	home, _ := os.UserHomeDir()
-	rel, full, err := resolveAgentFile(root, href, home)
-	if err != nil {
-		return WorkspaceDoc{}, err
-	}
-	if rel != "" {
-		doc, err := readWorkspaceDoc(root, rel)
-		if err != nil {
-			return WorkspaceDoc{}, err
-		}
-		doc.Path = rel
-		return doc, nil
-	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() {
+	rel, _, err := resolveAgentFile(root, href, home)
+	if err != nil || rel == "" {
 		return WorkspaceDoc{}, fmt.Errorf("file not found")
 	}
-	if info.Size() > 12<<20 {
-		return WorkspaceDoc{}, fmt.Errorf("file is too large to open here")
-	}
-	if !agentFileKind(full) {
-		return WorkspaceDoc{}, fmt.Errorf("this file cannot be opened here")
-	}
-	data, err := os.ReadFile(full)
+	doc, err := readWorkspaceDoc(root, rel)
 	if err != nil {
 		return WorkspaceDoc{}, err
 	}
-	doc, err := docFromFile(full, data)
-	if err != nil {
-		return WorkspaceDoc{}, err
-	}
-	doc.Path = full
+	doc.Path = rel
 	return doc, nil
 }
 
@@ -445,7 +447,7 @@ func resolveAgentFile(root, href, home string) (rel, full string, err error) {
 		if rel, ok := pathInside(root, full); ok {
 			return rel, full, nil
 		}
-		return "", full, nil
+		return "", "", fmt.Errorf("file not found")
 	}
 	rel = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(href)), "/")
 	rel = strings.TrimPrefix(rel, "./")
@@ -533,6 +535,19 @@ func workspaceFile(root, rel string) (string, error) {
 	if cleanFull != cleanRoot && !strings.HasPrefix(cleanFull, cleanRoot+string(os.PathSeparator)) {
 		return "", fmt.Errorf("file not found")
 	}
+	// Symlink escape prevention: ensure resolved real path stays strictly inside workspace root.
+	realRoot, err := filepath.EvalSymlinks(cleanRoot)
+	if err == nil {
+		checkPath := cleanFull
+		if _, statErr := os.Lstat(cleanFull); os.IsNotExist(statErr) {
+			checkPath = filepath.Dir(cleanFull)
+		}
+		if realTarget, rerr := filepath.EvalSymlinks(checkPath); rerr == nil {
+			if realTarget != realRoot && !strings.HasPrefix(realTarget, realRoot+string(os.PathSeparator)) {
+				return "", fmt.Errorf("file not found")
+			}
+		}
+	}
 	return cleanFull, nil
 }
 
@@ -552,7 +567,7 @@ func workspaceFileManageable(rel string) bool {
 	if lower == "images/timelines" || strings.HasPrefix(lower, "images/timelines/") {
 		return false
 	}
-	for _, root := range []string{"biblemate/", "bibles/", "export/", "images/", "notes/"} {
+	for _, root := range []string{"studies/", "biblemate/", "bibles/", "export/", "images/", "notes/"} {
 		if strings.HasPrefix(lower, root) && len(lower) > len(root) {
 			return true
 		}

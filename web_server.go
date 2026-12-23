@@ -102,6 +102,7 @@ var clientHandledMethods = map[string]bool{
 type requestAccess struct {
 	CustomData    bool
 	AgentAccess   bool
+	IsDeveloper   bool
 	AllAgents     bool
 	AllowedAgents map[string]bool
 }
@@ -153,13 +154,15 @@ func (s *WebServer) accessForRequest(r *http.Request) requestAccess {
 		return requestAccess{
 			CustomData:  true,
 			AgentAccess: true,
+			IsDeveloper: true,
 			AllAgents:   true,
 		}
 	}
 	hasDev := s.hasValidDeveloperToken(r)
 	hasCustom := s.hasValidCustomToken(r)
 	acc := requestAccess{
-		CustomData: hasDev || hasCustom,
+		CustomData:  hasDev || hasCustom,
+		IsDeveloper: hasDev,
 	}
 	allowed := map[string]bool{}
 	addList := func(list []string) {
@@ -223,16 +226,25 @@ func (s *WebServer) parseRequestSettings(r *http.Request) *config.UserSettings {
 	defaults.GoogleRedirectURI = ""
 	defaults.RemoteAgentURL = ""
 	defaults.RemoteAgentToken = ""
+	defaults.RemoteAgentWorkspace = ""
 	return &defaults
 }
 
+func (s *WebServer) workspaceForAccess(acc requestAccess) (dir string, scope string) {
+	if acc.IsDeveloper {
+		return filepath.Join(s.baseApp.cfg.UserDir, "agentic-workspace"), "developer"
+	}
+	return filepath.Join(s.baseApp.cfg.UserDir, "agentic-workspace-custom"), "custom"
+}
+
 func (s *WebServer) appForRequest(r *http.Request) *App {
-	customOK := s.isCustomAuthorized(r)
+	acc := s.accessForRequest(r)
 	userSettings := s.parseRequestSettings(r)
-	reqCfg := s.baseApp.cfg.ForWebRequest(userSettings, customOK)
+	reqCfg := s.baseApp.cfg.ForWebRequest(userSettings, acc.CustomData)
 	cloned := *s.baseApp
 	cloned.cfg = reqCfg
 	cloned.apiEngine = api.NewEngine(reqCfg)
+	cloned.agentWorkspaceDir, cloned.agentScope = s.workspaceForAccess(acc)
 	return &cloned
 }
 
@@ -330,7 +342,8 @@ func (s *WebServer) Handler() http.Handler {
 }
 
 func (s *WebServer) handleEventsWS(w http.ResponseWriter, r *http.Request) {
-	if !s.isAgentAuthorized(r) {
+	acc := s.accessForRequest(r)
+	if !acc.AgentAccess {
 		http.Error(w, "developer agent token required", http.StatusForbidden)
 		return
 	}
@@ -340,7 +353,8 @@ func (s *WebServer) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	ch := s.events.Subscribe()
+	_, scope := s.workspaceForAccess(acc)
+	ch := s.events.SubscribeScope(scope)
 	defer s.events.Unsubscribe(ch)
 
 	done := make(chan struct{})
@@ -463,11 +477,9 @@ func (s *WebServer) handleRPC(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Agent methods run against the base App (so StreamWorkspacePrompt / CancelAIChat share state & event emitter).
+	// All methods run on the request-scoped App clone, which shares aiClient and events
+	// pointers with baseApp while isolating per-request settings and agentWorkspaceDir/agentScope.
 	target := s.appForRequest(r)
-	if agentOnlyMethods[methodName] {
-		target = s.baseApp
-	}
 
 	m := reflect.ValueOf(target).MethodByName(methodName)
 	if !m.IsValid() {

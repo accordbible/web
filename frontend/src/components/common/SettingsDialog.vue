@@ -516,10 +516,34 @@
         <q-separator />
         <div class="text-subtitle2">{{ store.t('Bring Your Own Agents') }}</div>
         <div class="text-caption text-grey-7">
-          {{ store.t('Connect directly from your browser to your own remote agent server (Antigravity, Claude Code, Grok Build, or Codex CLI). No Developer Access Token or API key is required.') }}
+          {{ store.t('Connect directly from your browser to AccordBible Agent Server (port 33378) or Remote Agent Server & Client App (port 9420). No Developer Access Token is required.') }}
         </div>
         <q-btn flat dense no-caps color="primary" icon="menu_book" class="q-mt-xs" :label="store.t('Agents instructions')" @click="openLink(agentsDocsURL)" />
-        <div class="row q-col-gutter-sm q-mt-xs">
+        <div class="row q-col-gutter-sm q-mt-xs items-center">
+          <div class="col-12 col-sm-9">
+            <q-input
+              v-model="pairingUriInput"
+              dense
+              outlined
+              clearable
+              autocomplete="off"
+              :label="store.t('Paste Pairing URI (optional)')"
+              placeholder="agentapp://connect?url=http://...&token=..."
+            />
+          </div>
+          <div class="col-12 col-sm-3">
+            <q-btn
+              outline
+              dense
+              no-caps
+              color="primary"
+              class="full-width"
+              icon="qr_code_2"
+              :label="store.t('Import URI')"
+              :disable="!pairingUriInput.trim()"
+              @click="importPairingUri"
+            />
+          </div>
           <div class="col-12 col-sm-6">
             <q-input
               v-model="store.settings.remote_agent_url"
@@ -528,7 +552,7 @@
               clearable
               autocomplete="off"
               :label="store.t('Remote Agent Server URL')"
-              placeholder="http://192.168.1.x:33356 or https://..."
+              placeholder="http://192.168.1.x:33378 or https://..."
             />
           </div>
           <div class="col-12 col-sm-6">
@@ -544,6 +568,48 @@
                 <q-icon :name="showRemoteToken ? 'visibility_off' : 'visibility'" class="cursor-pointer" @click="showRemoteToken = !showRemoteToken" />
               </template>
             </q-input>
+          </div>
+          <div class="col-12 col-sm-8">
+            <q-select
+              v-if="remoteWorkspaces.length > 0"
+              v-model="store.settings.remote_agent_workspace"
+              :options="remoteWorkspaces"
+              option-value="id"
+              option-label="label"
+              emit-value
+              map-options
+              dense
+              outlined
+              clearable
+              :label="store.t('Remote Workspace')"
+            />
+            <q-input
+              v-else
+              v-model="store.settings.remote_agent_workspace"
+              dense
+              outlined
+              clearable
+              autocomplete="off"
+              :label="store.t('Remote Workspace ID (auto if blank)')"
+              placeholder="accordbible"
+            />
+          </div>
+          <div class="col-12 col-sm-4">
+            <q-btn
+              outline
+              dense
+              no-caps
+              color="secondary"
+              class="full-width"
+              icon="sync"
+              :loading="remoteCheckLoading"
+              :disable="!String(store.settings.remote_agent_url || '').trim()"
+              :label="store.t('Test & Load')"
+              @click="testRemoteServer"
+            />
+          </div>
+          <div v-if="remoteCheckStatus" class="col-12 text-caption" :class="remoteCheckOk ? 'text-positive' : 'text-negative'">
+            {{ remoteCheckStatus }}
           </div>
         </div>
         </div>
@@ -717,11 +783,56 @@ const docsURL = computed(() => {
   const folder = lang === 'tc' ? 'traditional_chinese' : lang === 'sc' ? 'simplified_chinese' : 'english'
   return `https://github.com/accordbible/web/tree/main/docs/${folder}`
 })
-const agentsDocsURL = computed(() => {
-  if (store.settings.ui_language === 'tc') return 'https://github.com/accordbible/mobile/blob/main/docs/traditional_chinese/agents/README.md'
-  if (store.settings.ui_language === 'sc') return 'https://github.com/accordbible/mobile/blob/main/docs/simplified_chinese/agents/README.md'
-  return 'https://github.com/accordbible/mobile/blob/main/docs/english/agents/README.md'
-})
+import { fetchRemoteServerInfo, parsePairingURI } from '../../bridge/remoteAgentClient'
+
+const pairingUriInput = ref('')
+const remoteWorkspaces = ref<{ id: string; label: string }[]>([])
+const remoteCheckLoading = ref(false)
+const remoteCheckStatus = ref('')
+const remoteCheckOk = ref(false)
+
+async function testRemoteServer() {
+  const url = String(store.settings.remote_agent_url || '').trim()
+  const token = String(store.settings.remote_agent_token || '').trim()
+  if (!url) return
+  remoteCheckLoading.value = true
+  remoteCheckStatus.value = ''
+  try {
+    const info = await fetchRemoteServerInfo(url, token)
+    const list = (info.workspaces || []).map((w) => ({
+      id: w.id,
+      label: `${w.icon ? w.icon + ' ' : ''}${w.name} (${w.id})`,
+    }))
+    remoteWorkspaces.value = list
+    if (!store.settings.remote_agent_workspace && list.length > 0) {
+      const preferred = list.find((w) => w.id === 'accordbible') || list[0]
+      store.settings.remote_agent_workspace = preferred.id
+    }
+    const avail = (info.backends || []).filter((b) => b.available).map((b) => b.label)
+    remoteCheckOk.value = true
+    remoteCheckStatus.value = `Connected to ${info.name} — ${list.length} workspace(s), CLIs: ${avail.length ? avail.join(', ') : 'none'}`
+  } catch (err: any) {
+    remoteCheckOk.value = false
+    remoteCheckStatus.value = err?.message || String(err)
+  } finally {
+    remoteCheckLoading.value = false
+  }
+}
+
+async function importPairingUri() {
+  const parsed = parsePairingURI(pairingUriInput.value)
+  if (!parsed) {
+    remoteCheckOk.value = false
+    remoteCheckStatus.value = 'Invalid Pairing URI (expected agentapp://connect?url=...&token=...)'
+    return
+  }
+  store.settings.remote_agent_url = parsed.url
+  store.settings.remote_agent_token = parsed.token
+  pairingUriInput.value = ''
+  await testRemoteServer()
+}
+
+const agentsDocsURL = computed(() => 'https://github.com/accordbible/agents')
 const notesDocsURL = computed(() => {
   if (store.settings.ui_language === 'tc') return 'https://github.com/accordbible/mobile/blob/main/docs/traditional_chinese/tools/tool_notes_notepad.md'
   if (store.settings.ui_language === 'sc') return 'https://github.com/accordbible/mobile/blob/main/docs/simplified_chinese/tools/tool_notes_notepad.md'
@@ -1069,6 +1180,7 @@ async function saveAndClose() {
     store.settings.developer_data_token = String(store.settings.developer_data_token || '').trim()
     store.settings.remote_agent_url = String(store.settings.remote_agent_url || '').trim()
     store.settings.remote_agent_token = String(store.settings.remote_agent_token || '').trim()
+    store.settings.remote_agent_workspace = String(store.settings.remote_agent_workspace || '').trim()
     store.settings.google_client_id = String(store.settings.google_client_id || '').trim()
     store.settings.google_client_secret = String(store.settings.google_client_secret || '').trim()
     store.settings.lxx_pair_min_conf = clampLxxConf(store.settings.lxx_pair_min_conf)

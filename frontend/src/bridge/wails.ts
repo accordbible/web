@@ -3,6 +3,12 @@
 // - Notes live in browser IndexedDB + per-user Google Drive OAuth sync
 // - Per-request custom_token, agent_token, and rendering settings sent via HTTP headers
 import { handleLocalNotesRPC, initNotesAutoSync } from './notesIdb'
+import {
+  buildRemoteEventsWSURL,
+  clearRemoteServerCache,
+  executeRemoteAgentMethod,
+  type RemoteAgentConfig,
+} from './remoteAgentClient'
 
 export const isWebMode = true
 
@@ -77,11 +83,8 @@ const AGENT_RPC_METHODS = new Set([
   'GetAgentBackends',
   'GetAgentCatalog',
   'ClearAgentSession',
-  'RunAgentLookup',
   'StreamWorkspacePrompt',
   'CancelAIChat',
-  'GetMCPTools',
-  'StreamAIChat',
   'ListWorkspaceFiles',
   'ReadWorkspaceFile',
   'ReadAgentFileLink',
@@ -93,43 +96,12 @@ const AGENT_RPC_METHODS = new Set([
   'ExportWorkspaceFile',
 ])
 
-function getRemoteAgentConfig(): { url: string; token: string } {
+function getRemoteAgentConfig(): RemoteAgentConfig {
   const s = loadLocalSettings()
   const url = String(s?.remote_agent_url || '').trim().replace(/\/+$/, '')
   const token = String(s?.remote_agent_token || '').trim()
-  return { url, token }
-}
-
-function buildRemoteEventsWSUrl(baseURL: string, token: string): string {
-  const u = new URL(baseURL)
-  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
-  u.pathname = u.pathname.replace(/\/+$/, '') + '/events'
-  if (token) {
-    u.searchParams.set('token', token)
-  }
-  return u.toString()
-}
-
-async function remoteAgentRpcFetch<T>(baseURL: string, token: string, method: string, args: any[]): Promise<T> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  }
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`
-  }
-  const res = await fetch(`${baseURL}/rpc/${encodeURIComponent(method)}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ args }),
-  })
-  const data = await res.json().catch(() => ({ error: `Remote agent HTTP ${res.status}` }))
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String(data.error))
-  }
-  if (!res.ok) {
-    throw new Error(`Remote agent HTTP ${res.status}`)
-  }
-  return data?.result as T
+  const workspace = String(s?.remote_agent_workspace || '').trim()
+  return { url, token, workspace }
 }
 
 function encodeSettingsHeader(s: Record<string, any> | null): string {
@@ -244,10 +216,10 @@ function reconnectEventsWS() {
   const customTok = getStoredCustomToken()
   let url = ''
   if (remote.url) {
-    // User configured their own Remote Agent Server: connect directly from the browser
-    // (no Developer Access Token needed, zero SSRF on the web server).
+    // User configured their own Remote Agent Server (accordbible/agents or remote-agent-server-client-app):
+    // connect directly from the browser (no Developer Access Token needed, zero SSRF on the web server).
     try {
-      url = buildRemoteEventsWSUrl(remote.url, remote.token)
+      url = buildRemoteEventsWSURL(remote.url, remote.token)
     } catch {
       return
     }
@@ -269,10 +241,19 @@ function reconnectEventsWS() {
     sock.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data)
-        if (msg?.event) {
-          const args = Array.isArray(msg.args) ? msg.args : [msg.args]
-          dispatchLocalEvent(msg.event, ...args)
+        if (!msg?.event) return
+        if (msg.event === 'workspace:event' && msg.payload && typeof msg.payload === 'object') {
+          // Unified remote-agent-server-client-app / accordbible/agents payload shape
+          const p = msg.payload
+          dispatchLocalEvent('workspace:event', {
+            id: p.streamId || p.id || '',
+            kind: p.kind || '',
+            content: p.content || '',
+          })
+          return
         }
+        const args = Array.isArray(msg.args) ? msg.args : [msg.args]
+        dispatchLocalEvent(msg.event, ...args)
       } catch {
         // ignore
       }
@@ -317,7 +298,12 @@ export async function callGo<T = any>(method: string, ...args: any[]): Promise<T
     const obj = args[0] && typeof args[0] === 'object' ? args[0] : {}
     saveLocalSettings(obj)
     const nextRemote = getRemoteAgentConfig()
-    if (prevRemote.url !== nextRemote.url || prevRemote.token !== nextRemote.token) {
+    if (
+      prevRemote.url !== nextRemote.url ||
+      prevRemote.token !== nextRemote.token ||
+      prevRemote.workspace !== nextRemote.workspace
+    ) {
+      clearRemoteServerCache()
       reconnectEventsWS()
     }
     return undefined as unknown as T
@@ -380,11 +366,21 @@ export async function callGo<T = any>(method: string, ...args: any[]): Promise<T
     return localNotes.result as T
   }
 
-  // 5. Browser-direct Remote Agent Server (user's own agent server; bypasses web server).
-  if (AGENT_RPC_METHODS.has(method)) {
-    const remote = getRemoteAgentConfig()
-    if (remote.url) {
-      return await remoteAgentRpcFetch<T>(remote.url, remote.token, method, args)
+  // 5. Browser-direct Remote Agent Server (accordbible/agents or remote-agent-server-client-app).
+  const remote = getRemoteAgentConfig()
+  if (remote.url) {
+    if (method === 'RunAgentLookup') {
+      // Try AccordBible Web's local retriever if authorized; otherwise fall back to the remote CLI agent.
+      try {
+        return await rpcFetch<T>('RunAgentLookup', args)
+      } catch {
+        return { direct: false, text: '' } as unknown as T
+      }
+    }
+    if (AGENT_RPC_METHODS.has(method)) {
+      return await executeRemoteAgentMethod<T>(remote, method, args, (href, label) =>
+        rpcFetch('ResolveScriptureLink', [href, label])
+      )
     }
   }
 

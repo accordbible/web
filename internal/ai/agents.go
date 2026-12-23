@@ -304,8 +304,8 @@ func AgentInstructions(workspace, backend, persona, skill string) string {
 		b.WriteString(" Do not answer scripture from memory. Retrieve verses with `python3 " + folder + "/skills/bible/bible_retriever.py`.")
 	}
 	b.WriteString("\n\nThe working directory is the workspace root. Save files with relative paths only. ")
-	b.WriteString("Save study output under biblemate/, with a timestamp prefix from `python3 -c \"import datetime; print(datetime.datetime.now().strftime('%Y-%m-%d-%H-%M-%S'))\"` and a short name ending in .md. ")
-	b.WriteString("Example: biblemate/2026-06-21-22-09-00_hope_theological_study.md. ")
+	b.WriteString("Save study output under studies/, with a timestamp prefix from `python3 -c \"import datetime; print(datetime.datetime.now().strftime('%Y-%m-%d-%H-%M-%S'))\"` and a short name ending in .md. ")
+	b.WriteString("Example: studies/2026-06-21-22-09-00_hope_theological_study.md. ")
 	b.WriteString("Do not say a file was saved unless you wrote it in this session, and do not write outside this workspace. ")
 	switch id {
 	case "grok", "codex":

@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/accordbible/web/internal/config"
@@ -263,5 +267,101 @@ func TestTwoTierAgentAndLocalOpenAccess(t *testing.T) {
 	openH.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/rpc/GetAgentCatalog", bytes.NewReader([]byte(`["claude"]`))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("local open GetAgentCatalog(claude) = %d, want 200", rec.Code)
+	}
+}
+
+func TestWebServerIsolatesDeveloperAndCustomWorkspaces(t *testing.T) {
+	baseDir := t.TempDir()
+	devStudies := filepath.Join(baseDir, "agentic-workspace", "studies")
+	customStudies := filepath.Join(baseDir, "agentic-workspace-custom", "studies")
+	if err := os.MkdirAll(devStudies, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(customStudies, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	devFile := filepath.Join(devStudies, "dev_private.md")
+	customFile := filepath.Join(customStudies, "custom_public.md")
+	if err := os.WriteFile(devFile, []byte("# Developer Secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(customFile, []byte("# Custom Study"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink inside custom workspace pointing to developer's private file must be blocked.
+	_ = os.Symlink(devFile, filepath.Join(customStudies, "escape.md"))
+
+	app := NewAppWithBaseDir(baseDir)
+	app.startup(context.Background())
+	defer app.shutdown(context.Background())
+
+	cfg := defaultWebConfig()
+	cfg.CustomToken = "cust-tok"
+	cfg.AgentToken = "dev-tok"
+	cfg.CustomAccessAgents = []string{"agy", "codex"}
+	cfg.DeveloperAccessAgents = []string{"agy", "codex", "grok", "claude"}
+	h := NewWebServer(cfg, app).Handler()
+
+	// 1. Custom token sees ONLY custom_public.md
+	reqCustList := httptest.NewRequest(http.MethodPost, "/rpc/ListWorkspaceFiles", bytes.NewReader([]byte("[]")))
+	reqCustList.Header.Set("X-AccordBible-Custom-Token", "cust-tok")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, reqCustList)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("custom ListWorkspaceFiles status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "custom_public.md") {
+		t.Fatalf("custom ListWorkspaceFiles missing custom_public.md: %s", body)
+	}
+	if strings.Contains(body, "dev_private.md") {
+		t.Fatalf("custom ListWorkspaceFiles leaked developer file: %s", body)
+	}
+
+	// 2. Custom token CANNOT read developer file via relative, traversal, absolute, or symlink
+	for _, attempt := range []string{
+		`["studies/dev_private.md"]`,
+		`["../agentic-workspace/studies/dev_private.md"]`,
+		`["studies/escape.md"]`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/rpc/ReadWorkspaceFile", bytes.NewReader([]byte(attempt)))
+		req.Header.Set("X-AccordBible-Custom-Token", "cust-tok")
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if strings.Contains(rec.Body.String(), "Developer Secret") {
+			t.Fatalf("custom ReadWorkspaceFile(%s) leaked developer content: %s", attempt, rec.Body.String())
+		}
+	}
+	absPayload, _ := json.Marshal([]string{devFile})
+	reqAbs := httptest.NewRequest(http.MethodPost, "/rpc/ReadAgentFileLink", bytes.NewReader(absPayload))
+	reqAbs.Header.Set("X-AccordBible-Custom-Token", "cust-tok")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqAbs)
+	if strings.Contains(rec.Body.String(), "Developer Secret") {
+		t.Fatalf("custom ReadAgentFileLink(abs) leaked developer content: %s", rec.Body.String())
+	}
+
+	// 3. Developer token sees dev_private.md and NOT custom_public.md
+	reqDevList := httptest.NewRequest(http.MethodPost, "/rpc/ListWorkspaceFiles", bytes.NewReader([]byte("[]")))
+	reqDevList.Header.Set("X-AccordBible-Agent-Token", "dev-tok")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqDevList)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dev ListWorkspaceFiles status = %d", rec.Code)
+	}
+	devBody := rec.Body.String()
+	if !strings.Contains(devBody, "dev_private.md") {
+		t.Fatalf("dev ListWorkspaceFiles missing dev_private.md: %s", devBody)
+	}
+	if strings.Contains(devBody, "custom_public.md") {
+		t.Fatalf("dev ListWorkspaceFiles mixed custom file: %s", devBody)
+	}
+
+	// 4. ResolveScriptureLink works with NO server token (for BYO remote agent clients)
+	reqRef := httptest.NewRequest(http.MethodPost, "/rpc/ResolveScriptureLink", bytes.NewReader([]byte(`["", "John 3:16"]`)))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqRef)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"bible"`) {
+		t.Fatalf("ResolveScriptureLink = %d %s", rec.Code, rec.Body.String())
 	}
 }

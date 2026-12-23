@@ -48,7 +48,7 @@ AccordBible Web is designed so the server **never stores your personal study dat
 - **Responsive Desktop & Mobile UI + PWA:** Full two-pane resizable split / Multi-Tool workspace on wide screens, 5-tab mobile navigation + Focus Mode + bottom-sheet tooltips on phones, shareable URLs (`/?bb=43&bc=3&bv=16&bbt=NET&tool=commentary`), and PWA support ("Add to Home Screen").
 - **Token-Gated Access:**
   - **`custom_access_token`**: Grants per-request access to `data_custom` resources (entered in browser Settings as **Custom Access Token** or `?custom_token=...`).
-  - **`developer_access_token` (Developers Only)**: Gates the server-hosted **AccordBible Agents** panel (`agy`, `claude`, `grok`, `codex` + workspace tools). Public visitors without the developer token cannot execute server-hosted agent commands, **but** they can still connect directly from their browser to their own self-hosted **Remote Agent Server URL** (+ optional token) in Settings with zero traffic passing through the web server.
+  - **`developer_access_token` (Developers Only)**: Gates the server-hosted **AccordBible Agents** panel (`agy`, `claude`, `grok`, `codex` + workspace tools) inside `~/accordbible/agentic-workspace/`. Public visitors without a server token cannot execute server-hosted agent commands, **but** they can still connect directly from their browser to their own self-hosted **[AccordBible Agents](https://github.com/accordbible/agents)** (`33378`) or **[Remote Agent Server & Client App](https://github.com/eliranwong/remote-agent-server-client-app)** (`9420`) in Settings → *Bring Your Own Agents* with zero traffic passing through the web server.
 - **Performance & REST API:** Read-only `immutable=1` SQLite connection pool, HTTP Range audio streaming (`AHB`, `AGNT`, `ARLXX`, `ARLXX-a`, etc.), Gzip compression, per-IP rate limiting, `/health`, and `/api` / `/api/data` REST endpoints.
 
 ---
@@ -63,7 +63,7 @@ Because many independent visitors share one Go server concurrently, AccordBible 
 2. **Server-mutation & Developer Agent Gating (`web_server.go`):**
    - `SaveSettings` / `ResetSettings` are handled purely in browser `localStorage` (`frontend/src/bridge/wails.ts`).
    - Library/module/audio install & delete RPCs return `403` on public web because the server manages data on startup.
-   - All 18 **AccordBible Agents** & workspace RPCs (`GetAgentBackends`, `StreamWorkspacePrompt`, `ListWorkspaceFiles`, etc.) and the `/events` WebSocket require a valid `X-AccordBible-Agent-Token` (constant-time comparison against server `developer_access_token`).
+   - **AccordBible Agents** & workspace RPCs (`GetAgentBackends`, `StreamWorkspacePrompt`, `ListWorkspaceFiles`, etc.) and the `/events` WebSocket require either a valid `X-AccordBible-Agent-Token` (developer workspace `~/accordbible/agentic-workspace/`) or a valid `X-AccordBible-Custom-Token` (isolated custom workspace `~/accordbible/agentic-workspace-custom/`, restricted to `custom_access_agents`) via constant-time comparison.
 3. **Browser Notes & Encrypted Google Drive Cookie (`frontend/src/bridge/notesIdb.ts`, `web_session.go`):**
    - All note RPCs (`GetVerseNote`, `SaveVerseNote`, `GetNotepad`, `ListTopicNotes`, etc.) are intercepted in the browser and stored in `IndexedDB`.
    - `/auth/google/login` → `/auth/google/callback` seals the user's Google OAuth token into an AES-256-GCM encrypted `HttpOnly; SameSite=Lax` cookie keyed by `session_secret`. `/api/notes/drive/sync` performs stateless two-way sync between the browser's `IndexedDB` notes and that user's Google Drive `appDataFolder`.
@@ -194,15 +194,16 @@ When at least one access token is configured on the server, access is enforced p
 | :--- | :--- | :--- | :--- |
 | **Both `custom_access_token` & `developer_access_token` are empty** *(Local Open Mode)* | Allowed | All available agents | Allowed |
 | **Public visitor** *(tokens set on server, visitor has none)* | No | None *(can still use **Bring Your Own Agents** directly from their browser)* | No |
-| **Valid `custom_access_token`** *(Settings → Custom Access Token)* | Allowed | Only backends listed in `custom_access_agents` (e.g. `["agy", "codex"]`); if empty `[]`, no server agents | Allowed when `custom_access_agents` is non-empty |
-| **Valid `developer_access_token`** *(Settings → Developer Access Token)* | Allowed *(no need to also enter Custom Access Token)* | Backends listed in `developer_access_agents` (e.g. `["agy", "codex", "grok", "claude"]`); if empty `[]`, all available agents | Allowed |
+| **Valid `custom_access_token`** *(Settings → Custom Access Token)* | Allowed | Only backends listed in `custom_access_agents` (e.g. `["agy", "codex"]`); if empty `[]`, no server agents | Isolated `~/accordbible/agentic-workspace-custom/` when `custom_access_agents` is non-empty |
+| **Valid `developer_access_token`** *(Settings → Developer Access Token)* | Allowed *(no need to also enter Custom Access Token)* | Backends listed in `developer_access_agents` (e.g. `["agy", "codex", "grok", "claude"]`); if empty `[]`, all available agents | Private `~/accordbible/agentic-workspace/` |
 
 **Server-side enforcement details:**
 - `GetAgentBackends` and `GetWorkspaceBackends` filter the returned list to only the backends allowed for the caller's tier.
 - Backend-targeted RPCs (`StreamWorkspacePrompt`, `GetAgentCatalog`, `ClearAgentSession`) reject disallowed backends with HTTP `403`.
+- **Workspace Isolation:** Custom access token users and developer access token users operate in completely separate directories (`~/accordbible/agentic-workspace-custom/` vs `~/accordbible/agentic-workspace/`), with isolated CLI sessions, process-group cancellation, and scoped `/events` streams while sharing read-only `~/accordbible/data/`.
 - `/events` WebSocket accepts valid `developer_access_token`, valid `custom_access_token` (when `custom_access_agents` is non-empty), or no token in Local Open Mode.
 - **`developer_data_token`** is separate from visitor tokens: it is a read-only GitHub Personal Access Token used only by the **server → GitHub** during startup / `--setup-only` sync to pull the private `accordbible/data_custom` repo (and custom audio) into `~/accordbible/data_custom`. Leave `""` if not needed.
-- **Bring Your Own Agents:** Even without any server access token, any visitor can enter their own **Remote Agent Server URL** (and optional token) in Settings → *Bring Your Own Agents* to connect directly from their browser (`/rpc/...` + `/events` WebSocket) with zero traffic proxied through the web server.
+- **Bring Your Own Agents:** Even without any server access token, any visitor can enter their own **Remote Agent Server URL** (or paste a `agentapp://connect?...` **Pairing URI** and select a **Remote Workspace**) in Settings → *Bring Your Own Agents* to connect directly from their browser to [AccordBible Agents](https://github.com/accordbible/agents) (`:33378`) or [Remote Agent Server & Client App](https://github.com/eliranwong/remote-agent-server-client-app) (`:9420`) over the unified REST + WebSocket API with zero traffic proxied through the web server.
 
 ### Google Drive Cloud Notes Sync Setup
 

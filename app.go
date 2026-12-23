@@ -61,10 +61,10 @@ type App struct {
 	printMu         sync.Mutex
 	printSeq        uint64
 	printDocs       map[string]string
-	events          *eventBus
-	baseDirOverride string
-	remoteCancelMu  sync.Mutex
-	remoteCancel    context.CancelFunc
+	events            *eventBus
+	baseDirOverride   string
+	agentWorkspaceDir string
+	agentScope        string
 }
 
 func NewApp() *App {
@@ -2339,73 +2339,46 @@ func (a *App) StreamAIChat(streamID string, messages []ai.Message) (string, erro
 	return full, err
 }
 
+func (a *App) workspaceDir() string {
+	dir := strings.TrimSpace(a.agentWorkspaceDir)
+	if dir == "" {
+		dir = filepath.Join(a.cfg.UserDir, "agentic-workspace")
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}
+
+func (a *App) workspaceScope() string {
+	if s := strings.TrimSpace(a.agentScope); s != "" {
+		return s
+	}
+	return "developer"
+}
+
 func (a *App) CancelAIChat() {
-	a.aiClient.Cancel()
-	a.remoteCancelMu.Lock()
-	cancel := a.remoteCancel
-	a.remoteCancelMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if base, tok := a.hasRemoteAgent(); base != "" {
-		go func() {
-			ctx, c := context.WithTimeout(context.Background(), 5*time.Second)
-			defer c()
-			_, _ = remoteRPC[any](ctx, base, tok, "CancelAIChat")
-		}()
-	}
+	a.aiClient.CancelScope(a.workspaceScope())
 }
 
 func (a *App) GetWorkspaceBackends() map[string]string {
-	return ai.AvailableWorkspaceBackends(a.cfg.UserDir)
+	return ai.AvailableWorkspaceBackends(a.workspaceDir())
 }
 
 func (a *App) GetAgentBackends() []ai.AgentBackend {
-	local := ai.AgentBackends()
-	if base, tok := a.hasRemoteAgent(); base != "" {
-		ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
-		defer cancel()
-		if remote, err := remoteRPC[[]ai.AgentBackend](ctx, base, tok, "GetAgentBackends"); err == nil && len(remote) > 0 {
-			for i := range local {
-				for _, r := range remote {
-					if r.ID == local[i].ID && r.Available {
-						local[i].Available = true
-					}
-				}
-			}
-		}
-	}
-	return local
+	return ai.AgentBackends()
 }
 
 func (a *App) GetAgentCatalog(backend string) ai.AgentCatalog {
-	if ai.LookupCLI(backend) == "" {
-		if base, tok := a.hasRemoteAgent(); base != "" {
-			ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
-			defer cancel()
-			if cat, err := remoteRPC[ai.AgentCatalog](ctx, base, tok, "GetAgentCatalog", backend); err == nil {
-				return cat
-			}
-		}
-	}
-	return ai.LoadAgentCatalog(a.cfg.UserDir, backend)
+	return ai.LoadAgentCatalog(a.workspaceDir(), backend)
 }
 
 func (a *App) ClearAgentSession(backend string) {
-	a.aiClient.ClearSession(backend)
-	if base, tok := a.hasRemoteAgent(); base != "" {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, _ = remoteRPC[any](ctx, base, tok, "ClearAgentSession", backend)
-		}()
-	}
+	a.aiClient.ClearSessionScope(a.workspaceScope(), backend)
 }
 
 // RunAgentLookup answers a workspace slash command from the local database
 // scripts. Direct is false when the text should be sent to a CLI.
 func (a *App) RunAgentLookup(query string) ai.AgentLookup {
-	text, direct, err := a.aiClient.RunLocalRetriever(a.ctx, a.cfg.UserDir, query)
+	text, direct, err := a.aiClient.RunLocalRetriever(a.ctx, a.workspaceDir(), query)
 	if !direct {
 		return ai.AgentLookup{}
 	}
@@ -2430,12 +2403,7 @@ func (a *App) RunAgentLookup(query string) ai.AgentLookup {
 }
 
 func (a *App) StreamWorkspacePrompt(streamID, backend, prompt, persona, skill string) error {
-	if ai.LookupCLI(backend) == "" {
-		if base, tok := a.hasRemoteAgent(); base != "" {
-			return a.streamRemoteAgent(streamID, base, tok, backend, prompt, persona, skill)
-		}
-	}
-	err := a.aiClient.StreamWorkspaceCLI(a.ctx, a.cfg.UserDir, backend, prompt, persona, skill, func(kind, content string) {
+	err := a.aiClient.StreamWorkspaceCLIScoped(a.ctx, a.workspaceScope(), a.workspaceDir(), backend, prompt, persona, skill, func(kind, content string) {
 		a.emit("workspace:event", map[string]string{
 			"id":      streamID,
 			"kind":    kind,

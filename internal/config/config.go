@@ -177,6 +177,7 @@ type UserSettings struct {
 	ApiKey                     string            `json:"api_key"`
 	RemoteAgentURL             string            `json:"remote_agent_url"`
 	RemoteAgentToken           string            `json:"remote_agent_token"`
+	RemoteAgentWorkspace       string            `json:"remote_agent_workspace"`
 	UiLanguage                 string            `json:"ui_language"`
 	DarkMode                   bool              `json:"dark_mode"`
 	HoverTooltip               bool              `json:"hover_tooltip"`
