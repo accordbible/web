@@ -1,106 +1,183 @@
 # Navigation, Quick Search & Shortcuts
 
-Efficient navigation lets you move effortlessly between passages, compare cross-references, and return to earlier studies without losing your train of thought.
+Efficient navigation lets you jump between passages, run triple-colon (`:::`) tool commands, trigger palette actions with `>`, retrace reading history, share deep links or QR codes, and customize global keyboard shortcuts.
 
 ---
 
-## Top Toolbar
+## User Guide
 
-The top toolbar gives you single-click access to core controls:
+### Top Toolbar Controls
 
-- **Left Drawer Toggle**: Opens/closes the slide-out navigation menu containing all Study Tools, Search categories, and Settings.
-- **Bible Selector & Reference Picker**: Choose the active translation and jump to any Book, Chapter, and Verse via the **Bible Selection Dialog**.
-- **Quick Search Box**: Jump directly to any verse, tool, search, or query syntax (`Ctrl+F` / `Cmd+F`).
-- **Back / Forward Buttons**: Step backward or forward through your reading history (`Alt+Left` / `Alt+Right`).
-- **Bookmarks & History**: Save favorite passages and revisit recently read chapters.
-- **Layout Toggle**: Switch between **Bible Area Only**, **Bible + Tool Areas**, and **Tools Only**.
-- **Fullscreen Toggle**: Expand the window to fill the screen, or click again to exit fullscreen.
-- **Sync Toggle**: Enable or disable synchronized navigation between the Bible pane and Tool pane.
-- **AccordBible Agents (Robot Icon)**: Open the unified AI workspace directly.
-- **Share / QR Code**: Copy a `accordbible://` deep link or display a scannable QR code for the current passage and active tool.
-- **Settings (Gear Icon)**: Open preferences (including Dark Mode, Font Size, Keep Audio, Fullscreen, Semantic Searches, Cloud Notes Sync, Study Resources), library updates, audio downloads, and app updates.
+| Control | Availability | Action |
+|---|---|---|
+| **Left Menu Drawer (`menu`)** | All | Opens/closes the Left Drawer (`Ctrl+D` / `Cmd+D`). |
+| **Brand Title (`AccordBible`)** | Desktop / Tablet | Opens the **URL & QR Code Share** dialog. |
+| **Back (`arrow_back`)** | All | Steps backward in reading history (`Alt+Left`). |
+| **Forward (`arrow_forward`)** | Desktop / Tablet | Steps forward in reading history (`Alt+Right`). |
+| **Quick Search** | All | Universal reference, tool, search, and command palette bar (`Ctrl+F` / `Cmd+F`). |
+| **Bookmarks & History (`bookmarks`)** | All | Opens the Bookmarks & Reading History dialog. |
+| **Bible Menu (`menu_book`)** | All | Opens the Bible Selection dialog (`Ctrl+O` / `Cmd+O`). |
+| **Chapter Comparison (`compare`)** | Desktop / Tablet | Opens `CompareChapter` in Area 2 (or Area 1 if **Bible Compare** is enabled). |
+| **Multi-Tool Workspace (`dashboard`)** | Desktop / Tablet | Opens `MultiTool` (`Ctrl+M` / `Cmd+M`). |
+| **Note Markers (`edit_note`)** | Desktop / Tablet | Toggles verse note markers (`settings.notes`). |
+| **Favorite Tool** | Desktop / Tablet (and Mobile footer) | Opens your configured `favorite_tool` (default `Xrefs`). |
+| **Sync (`sync`)** | Desktop / Tablet | Toggles synchronized scrolling and verse selection between Area 1 and Area 2. |
+| **Layout Group (`1` / `Split` / `2`)** | Desktop / Tablet | Switches between Bible Only (`Ctrl+B`), Split (`Ctrl+Y`), and Tool Only (`Ctrl+T`). |
+| **Fullscreen (`fullscreen`)** | Desktop / Tablet | Toggles fullscreen mode (`Ctrl+W` / `Cmd+W`). |
+| **Settings (`settings`)** | All | Opens the Settings dialog. |
 
 ---
 
-## Quick Search Box
+### Quick Search Box (`QuickSearch.vue`)
 
-The **Quick Search** box in the top toolbar is a universal command bar. Type any of the following and press `Enter`:
+Press `Ctrl+F` / `Cmd+F` to focus and select Quick Search. As you type, autocomplete suggests installed Bibles, book names/abbreviations (in all available UI languages), and `tool:::` commands.
+
+- **`Arrow Up` / `Arrow Down`**: Move through autocomplete suggestions.
+- **`Tab`**: Insert the highlighted suggestion with a trailing space.
+- **`Enter`**: Run the selected suggestion or parse what you typed. If the box is empty, Quick Search falls back to the currently selected text in the active pane.
+- **`Escape`**: Close the suggestion menu.
+
+> [!TIP]
+> Full-width Chinese colons (`：`) are automatically converted to ASCII `:` before parsing.
+
+#### Supported Inputs
 
 | Input | Action |
 |---|---|
-| `John 3:16` or `創 1:1` | Jumps to that verse in the active Bible pane (supports English & Chinese abbreviations) |
-| `Rom 8:28; 1 Cor 13:4` | Opens multiple passages |
-| `NET:::John 3:16` | Opens `John 3:16` specifically in the `NET` translation |
-| `barnes:::John 3:16` | Opens Barnes' Commentary on `John 3:16` in the Tool pane |
-| `xrefs:::Rom 8:28` | Opens Cross-References for `Rom 8:28` |
-| `.help` | Lists supported triple-colon (`:::`) query commands |
-| `.resources` | Lists all discovered Bible, commentary, lexicon, and reference codes |
-| `.shortcuts` / `.keys` | Opens the Keyboard Shortcuts cheatsheet dialog |
-| `.print` | Prints the active Bible/Tool content for the current layout |
+| `John 3:16` or `創 1:1` | Jumps to that verse in Area 1 (calls `FindReferences`). Automatically switches to a Bible containing that book if needed (`bibleForPassage`). |
+| `NET` (or any Bible code) | Switches Area 1 to that Bible at the current book/chapter/verse. |
+| `Bible:::KJV:::John 3:16` | Opens `KJV` at `John 3:16` in Area 2. |
+| `NET:::John 3:16` | Opens `John 3:16` specifically in `NET` in Area 1. |
+| `commentary:::John 3:16` | Opens Commentary on `John 3:16` in Area 2. |
+| `xrefs:::Rom 8:28` | Opens Cross-references for `Rom 8:28` in Area 2. |
+| `analysis:::Romans Themes` | Opens Book Analysis for Romans filtered to the `Themes` section (`Overview`, `Structural Outline`, `Logical Flow`, `Historical Setting`, `Themes`, `Keywords`, `Theology`, `Canonical Placement`, `Practical Living`, `Summary`). |
+| `versecomparison:::John 3:16` | Opens multi-version verse comparison using your configured comparison versions. |
+| `notes:::John` | Opens the Book Note (`c=0, v=0`) for John. |
+| `promises_:::` / `parallels_:::` | Opens the Promises or Parallels outline view. |
+| `parousia_zh:::` | Opens Parousia in Chinese (`query: 'zh'`). |
+| `multi-word text` | Runs a Verse Search in Area 2 (`Verses`). If triggered from a selected phrase in a Tool Bible tab, searches that Tool tab's Bible. |
+| `.shortcuts` or `.keys` | Opens the Keyboard Shortcuts dialog. |
+| `.print` or `.share` | Shares/prints the active pane(s) according to the current layout (`1` → `bible`, `3` → `tool`, `2` → `both`). |
 
 ---
 
-## Bookmarks & Reading History
+### Command Palette (`Ctrl+K` / `Cmd+K`)
 
-- **Bookmarks**: Click the bookmark icon in the toolbar to bookmark the current passage or jump to any saved bookmark. Bookmarks are persisted in `~/accordbible/accordbible.json`.
-- **Reading History**: Every passage jump is recorded in your reading history. Use the **Back** and **Forward** buttons (or `Alt+Left` / `Alt+Right`) to retrace your steps—ideal when following a chain of cross-references and returning to your main text.
+Press `Ctrl+K` / `Cmd+K` from anywhere (or type `>` in Quick Search) to open the built-in command palette:
 
----
-
-## Share Link & QR Code
-
-Click the **Share** button in the toolbar to:
-- Copy a `accordbible://` deep link capturing your current Bible translation, book/chapter/verse, active tool, tool query, and layout.
-- Display a **QR Code** (generated locally in pure Go) so you can scan and open the exact same passage in **AccordBible Web** or another device.
-
----
-
-## Printing
-
-AccordBible Desktop prints active Bible passages, study tool results, notes, charts, and AccordBible Agents conversations using a clean, light-paper print layout—even when Dark Mode is enabled.
-
-### Ways to Print
-
-- **Keyboard Shortcut (`Ctrl+P` / `Cmd+P`)**:
-  - In **Bible Area Only** layout, prints the active Bible tab directly.
-  - In **Tool Area Only** layout, prints the active Tool tab directly.
-  - In **Bible + Tool Areas** layout, opens the **Print** dialog so you can choose **Bible Area Only**, **Tool Area Only**, or **Bible + Tool Areas**.
-- **Left Drawer Menu**: Open the **Print** section (below **Bookmarks**) to directly print **Bible Area Only**, **Tool Area Only**, or **Bible + Tool Areas**.
-- **Tab Menu (`⋮`)**:
-  - Bible Area `⋮` menu → **Print Bible Tab** (prints only the active Bible tab).
-  - Tool Area `⋮` menu → **Print Tool Tab** (prints only the active Tool tab).
-- **Tool Toolbars**: **Notes / Notepad** and **AccordBible Agents** each include a dedicated **Print** button in their toolbar.
-- **Quick Search**: Type `.print` and press `Enter`.
-
-### Print Formatting Details
-
-- **Clean Paper Output**: Toolbars, buttons, input fields, and tab bars are stripped automatically, and Dark Mode colors are converted to dark text on a white background.
-- **Full Multi-Page Pagination**: Scrollable chapters, search results, commentaries, and long AI chats are expanded so content flows naturally across pages without clipping.
-- **Charts & Notes**: Canvas charts are snapshotted as images for printing, and Notes in Edit mode are printed as readable text even before switching to Read mode.
+| Command | Action |
+|---|---|
+| `> Dark Mode` | Toggles dark mode, applies theme, and saves settings. |
+| `> Focus Mode` | Toggles minimal/focus mode (`store.toggleMinimalMode()`). |
+| `> Fullscreen` | Invokes `ToggleFullscreen`. |
+| `> Settings` | Opens `SettingsDialog`. |
+| `> Study Hub (Highlights & Notes)` | Opens `StudyHub` in Area 2. |
+| `> Memory Verses` | Opens `StudyHub` with `query: 'memory'`. |
+| `> Study Sessions` | Opens `StudyHub` with `query: 'sessions'`. |
+| `> Passage Overview` | Opens `MultiTool` with `query: 'Passage Overview'`. |
+| `> Add Verse Note` | Opens/focuses Notes on the current verse. |
+| `> AccordBible Agents` | Opens `Agents` in Area 2. |
+| `> Keyboard Shortcuts` | Opens `ShortcutsDialog`. |
+| `> Rescan Data` | Calls `store.rescanResources()`. |
 
 ---
 
-## Keyboard Shortcuts
+### Bookmarks & Reading History
 
-Press `Ctrl+/` / `Cmd+/` (or `?` outside text inputs), type `.shortcuts` / `.keys` in Quick Search, or click **Keyboard Shortcuts** in the Left Drawer to view all shortcuts. Global shortcuts can be customized in **Settings → Keyboard Shortcuts**.
+- **Bookmarks**: Toggle bookmarks from the Verse Context Menu or manage them in the **Bookmarks & History** dialog. The Left Drawer lists the top 10 bookmarks for one-click access.
+- **Navigation Stack (`Back` / `Forward`)**: AccordBible records up to **50** navigation spots (`navBack` / `navForward`) across both Area 1 and Area 2 whenever you jump passages, open tools, or switch tabs via actions.
+- **Persistent Reading History**: Up to **50** recently visited chapters are stored in `settings.reading_history`.
+- **Storage**: On **Web**, bookmarks and history live in browser `localStorage` (`accordbible_web_settings_v1`). On **Desktop**, they live in `~/accordbible/accordbible.json`. On **Mobile**, they live in the app's local settings file.
+
+---
+
+### Share Link & QR Code
+
+Open **Share** by clicking the brand title (Desktop/Tablet) or **Left Drawer → Share → URL & QR Code**.
+- Displays both the **Web URL** (`https://<host>/?bbt=...&bb=...&bc=...&bv=...&tool=...&l=...`) and the native **App Deep Link** (`accordbible://?...`).
+- Renders a **250×250 QR code** generated locally by the Go backend (`EncodeQR` RPC).
+- Includes **Copy web link** and **Copy app link** buttons.
+
+---
+
+### Sharing / Printing
+
+Trigger printing/sharing via:
+- **`Ctrl+P` / `Cmd+P`**: Layout `1` prints Area 1 directly; Layout `3` prints Area 2 directly; Layout `2` opens a picker (**Bible Area Only**, **Tool Area Only**, **Bible + Tool Areas**).
+- **Left Drawer → Share**: Pick a scope directly.
+- **Area 1 / Area 2 `⋮` menu**: **Share Bible Tab** or **Share Tool Tab**.
+- **Quick Search**: Type `.print` or `.share`.
+
+Print output automatically strips toolbars/buttons/inputs, converts Dark Mode to light paper, expands scrollable regions, and snapshots charts.
+
+---
+
+### Keyboard Shortcuts
+
+Press `Ctrl+/` / `Cmd+/` (or `?` outside text inputs) to open `ShortcutsDialog`. On Desktop & Web, all **12 global shortcuts** can be customized in **Settings → Keyboard Shortcuts**.
+
+#### Customizable Global Shortcuts (`SHORTCUT_ITEMS`)
+
+| Default Shortcut | Action ID | Label |
+|---|---|---|
+| `Ctrl+F` / `Cmd+F` | `quickSearch` | Quick search |
+| `Ctrl+B` / `Cmd+B` | `layoutBible` | Bible Area Only |
+| `Ctrl+Y` / `Cmd+Y` | `layoutBoth` | Bible + Tool Areas |
+| `Ctrl+T` / `Cmd+T` | `layoutTool` | Tool Area Only |
+| `Ctrl+W` / `Cmd+W` | `fullscreen` | Fullscreen |
+| `Ctrl+D` / `Cmd+D` | `drawer` | Left Menu Drawer |
+| `Ctrl+O` / `Cmd+O` | `bibleMenu` | Bible Menu |
+| `Ctrl+E` / `Cmd+E` | `wordLookup` | Word Lookup (`triggerEnglishLookup`) |
+| `Ctrl+M` / `Cmd+M` | `multiTool` | Multi-Tool Workspace |
+| `Ctrl+G` / `Cmd+G` | `agents` | AccordBible Agents |
+| `Ctrl+P` / `Cmd+P` | `print` | Share / Print |
+| `Ctrl+/` / `Cmd+/` | `shortcuts` | Keyboard Shortcuts |
+
+Allowed custom keys match `/^[a-z0-9/.,;\-=[\]\\']$/`. Conflicts with existing bindings are rejected with a warning notification.
+
+#### Fixed Context Shortcuts (`FIXED_SHORTCUT_ITEMS`)
 
 | Shortcut | Context | Action |
 |---|---|---|
-| `Alt + Left` | Global | Navigate Back in reading history |
-| `Alt + Right` | Global | Navigate Forward in reading history |
-| `Ctrl + F` / `Cmd + F` | Global | Focus and select the Quick Search box |
-| `Ctrl + B` / `Cmd + B` | Global | Switch layout to **Bible Area Only** |
-| `Ctrl + T` / `Cmd + T` | Global | Switch layout to **Tool Area Only** |
-| `Ctrl + Y` / `Cmd + Y` | Global | Switch layout to **Bible + Tool Areas** |
-| `Ctrl + W` / `Cmd + W` | Global | Toggle **Fullscreen** / Exit Fullscreen |
-| `Ctrl + D` / `Cmd + D` | Global | Toggle **Left Menu Drawer** open/close |
-| `Ctrl + M` / `Cmd + M` | Global | Open **Multi-Tool Workspace** |
-| `Ctrl + G` / `Cmd + G` | Global | Open **AccordBible Agents** |
-| `Ctrl + P` / `Cmd + P` | Global | **Print** active Bible/Tool content |
-| `Ctrl + /` / `Cmd + /` or `?` | Global | Open **Keyboard Shortcuts** dialog (`?` outside inputs) |
-| `Ctrl + S` / `Cmd + S` | Notes / Notepad / Agents Edit Mode | Save current note |
-| `Ctrl + S` / `Cmd + S` | AccordBible Agents Chat | Send prompt |
-| `Ctrl + Enter` / `Cmd + Enter` | AccordBible Agents Chat | Send prompt |
-| `Arrow Up` / `Arrow Down` | Agents `/` Menu | Navigate slash-command suggestions |
-| `Tab` / `Enter` | Agents `/` Menu | Insert selected slash command |
+| `Alt + Left` | Global | Back |
+| `Alt + Right` | Global | Forward |
+| `?` | Global (outside inputs) | Keyboard Shortcuts |
+| `Ctrl+K` / `Cmd+K` | Global | Open Quick Search Command Palette (`> `) |
+| `Ctrl+S` / `Cmd+S` | Notes / Notepad / Agents Edit | Save current note |
+| `Ctrl+S` / `Cmd+S` | AccordBible Agents Chat | Send prompt |
+| `Ctrl+Enter` / `Cmd+Enter` | AccordBible Agents Chat | Send prompt |
+| `Arrow Up / Arrow Down` | Agents / Menu | Navigate slash-command suggestions |
+| `Tab / Enter` | Agents / Menu | Insert selected slash command |
 | `Arrow Up` | Tool Input Boxes | Restore previous search/reference query |
+
+---
+
+## Developer Reference
+
+### Key Files
+
+| File | Responsibility |
+|---|---|
+| [shortcuts.ts](file:///Users/admin/dev/web/frontend/src/utils/shortcuts.ts) | Defines `ShortcutAction`, `SHORTCUT_ITEMS`, `DEFAULT_SHORTCUTS`, `FIXED_SHORTCUT_ITEMS`, key normalization/formatting helpers, `tooltipWithShortcut()`, and `isEditableTarget()`. |
+| [ShortcutsDialog.vue](file:///Users/admin/dev/web/frontend/src/components/common/ShortcutsDialog.vue) | Read-only cheatsheet dialog displaying both `SHORTCUT_ITEMS` (live-bound to `store.settings.shortcuts`) and `FIXED_SHORTCUT_ITEMS`. |
+| [QuickSearch.vue](file:///Users/admin/dev/web/frontend/src/components/common/QuickSearch.vue) | Autocomplete bar, `toolTitles` map, `paletteCommands`, `FindReferences` RPC parser, `Ctrl+K` listener, and `.shortcuts`/`.keys`/`.print`/`.share` commands. |
+| [App.vue](file:///Users/admin/dev/web/frontend/src/App.vue) | Global `onNavKey` handler (capture phase), `passageLink()` / `webPassageURL()`, `openShare()`, `shareArea()`, and toolbar buttons. |
+| [appStore.ts](file:///Users/admin/dev/web/frontend/src/stores/appStore.ts) | Navigation history stack (`navBack`, `navForward`, `navSilent`, `captureNav`, `pushNav`, `restoreNav`, `goBack`, `goForward`), `bookmarks`, and `reading_history`. |
+
+### Shortcut Guards & Conflict Behavior
+
+- `onNavKey` ignores `Ctrl/Cmd+<key>` shortcuts when any `.q-dialog` element is open in the DOM.
+- `?` only fires when no `.q-dialog` is open **and** `isEditableTarget(e.target)` is `false` (ignores `input`, `textarea`, `select`, and `contenteditable` elements).
+- Custom shortcut bindings are saved in `settings.shortcuts` as `{ [action]: key }` (e.g., `{ "quickSearch": "j" }`).
+
+### Platform Differences
+
+- **macOS (`isMacPlatform()`)**: Displays `⌘` prefix in tooltips and dialogs; uses `e.metaKey`.
+- **Windows / Linux / Android**: Displays `Ctrl+` prefix; uses `e.ctrlKey`.
+- **Mobile Touch**: Keyboard shortcuts are rarely used on phones; core navigation is provided via the bottom footer bar, Left Drawer, and floating buttons.
+
+### Extending Shortcuts or Palette Commands
+
+1. **New customizable shortcut**: Add the action to `ShortcutAction` and `SHORTCUT_ITEMS` in [shortcuts.ts](file:///Users/admin/dev/web/frontend/src/utils/shortcuts.ts), then handle `if (key === keyFor('yourAction'))` inside `onNavKey` in [App.vue](file:///Users/admin/dev/web/frontend/src/App.vue). It automatically appears in both `ShortcutsDialog.vue` and `SettingsDialog.vue`.
+2. **New command palette item**: Append `{ label: '> Your Command', run: () => { ... } }` to `paletteCommands` in [QuickSearch.vue](file:///Users/admin/dev/web/frontend/src/components/common/QuickSearch.vue).
+3. **New Quick Search `tool:::` alias**: Add the lowercase keyword mapping to `toolTitles` in [QuickSearch.vue](file:///Users/admin/dev/web/frontend/src/components/common/QuickSearch.vue).

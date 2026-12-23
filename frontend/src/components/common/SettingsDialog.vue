@@ -406,6 +406,9 @@
         </div>
         <div class="bm-settings-col">
         <div class="text-subtitle2">{{ store.t('Cloud Notes Sync') }}</div>
+        <div class="text-caption text-grey q-mt-xs">
+          {{ store.t('Notes are stored locally in your browser (never on the server), with optional automatic Google Drive sync across Desktop, Mobile, and Web.') }}
+        </div>
         <div class="row items-center q-gutter-sm q-mt-xs">
           <template v-if="gdriveConfigured">
             <q-btn

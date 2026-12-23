@@ -23,7 +23,7 @@ ollama pull paraphrase-multilingual
 进行语义搜索前，请确认 Ollama 服务已在后台运行。
 
 ### 为什么 同心圣经 代理中的某个 AI CLI（`agy`、`claude`、`grok`、`codex`）显示为禁用？
-同心圣经 只会启用系统上已安装且可执行的 CLI（搜索 `PATH`、`~/.local/bin`、`~/.grok/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 与 `~/.nvm`）。请在终端安装并登录该 CLI，然后重启 同心圣经（或重新打开代理标签页）。下载链接与登录说明详见 [同心圣经 代理](../agents/README.md#支持的本地-cli)。
+同心圣经 只会启用系统上已安装且可执行的 CLI（搜索 `PATH`、`~/.local/bin`、`~/.grok/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 与 `~/.nvm`）。请在终端安装并登录该 CLI，然后重启 同心圣经（或重新打开代理标签页）。详见 [远程代理服务器设置指南](../agents/remote_agent_server.md)。
 
 ---
 

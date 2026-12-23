@@ -2,7 +2,7 @@
 // - User preferences live in browser localStorage (never written to server disk)
 // - Notes live in browser IndexedDB + per-user Google Drive OAuth sync
 // - Per-request custom_token, agent_token, and rendering settings sent via HTTP headers
-import { handleLocalNotesRPC } from './notesIdb'
+import { handleLocalNotesRPC, initNotesAutoSync } from './notesIdb'
 
 export const isWebMode = true
 
@@ -434,4 +434,11 @@ export function onGoEvent(eventName: string, cb: EventCb): () => void {
 
 export function setWindowTitle(title: string): void {
   document.title = title
+}
+
+// Start automatic Google Drive notes sync shortly after load (no-op if not connected).
+if (typeof window !== 'undefined') {
+  window.setTimeout(() => {
+    initNotesAutoSync((ev, payload) => dispatchLocalEvent(ev, payload))
+  }, 1500)
 }

@@ -12,8 +12,20 @@ This guide explains how to set up **new** Google OAuth 2.0 credentials for **Acc
 
 - **Works without Google Drive sync:** Even if Google Drive sync is **not configured** on the server (or you choose not to sign in), **notes remain fully enabled** and are saved locally in your browser's `IndexedDB` (`accordbible_notes_v1`). Google Drive sync is strictly optional for cross-device backup and syncing.
   - Without sync, notes stay tied to that specific browser, device, and site origin (clearing browser site data deletes them).
-  - You can still manually back up or move notes between devices anytime using **Export Notes Zip** / **Import Notes Archive**.
+  - You can still manually back up or move notes between Desktop, Mobile, and Web anytime using **Export Notes Zip** (`accordbible_notes.zip`) / **Import Notes Archive** (`.zip`, `.json`, `.md`).
 - **Zero server storage:** The server never stores user notes.
+- **Full Desktop, Mobile & Web parity:** All three platforms share the exact same Google Drive `appDataFolder` wire format, so a note created, edited, or deleted on any platform syncs identically to the others:
+  - Verse / Chapter / Book notes: `<b>_<c>_<v>.json` (`{"verse_id":"<b>_<c>_<v>","content":"..."}`) ↔ local `<b>_<c>_<v>.md`
+  - Notepad: `topic_notepad.json` (`{"topic":"notepad","content":"..."}`) ↔ local `notepad.md`
+  - Topic notes: `topic_<slug>.json` (`{"topic":"<slug>","content":"..."}`) ↔ local `topics/<slug>.md`
+  - Verse index: `bible_index.json`
+  - **3-way SHA-256 hash sync:** Propagates edits and deletions bidirectionally; on simultaneous offline edits, the later timestamp wins and the losing copy is preserved locally under `conflicts/<id>-<YYYYMMDD-HHMMSS>.md` (excluded from Drive upload, included in `.zip` exports).
+- **Automatic sync triggers (Web, matching Desktop & Mobile):**
+  - On page load (1.5s after startup when connected)
+  - 2 seconds (debounced) after saving, creating, renaming, deleting, or importing notes
+  - Every 1 minute in the background while the tab is visible
+  - When returning focus to the browser tab (`visibilitychange`)
+  - Anytime manually via **Sync Now** in Settings or the cloud button in Notes / AI Chat
 - Each visitor signs in with **their own Google account** using the single non-sensitive scope:
   ```text
   https://www.googleapis.com/auth/drive.appdata
@@ -25,7 +37,7 @@ This guide explains how to set up **new** Google OAuth 2.0 credentials for **Acc
   | `GET /auth/google/login` | Sets a short-lived CSRF cookie (`accordbible_oauth_state`) and redirects to `https://accounts.google.com/o/oauth2/v2/auth`. |
   | `GET /auth/google/callback` *(alias: `/auth`)* | Exchanges the authorization code for tokens and seals them into an AES-256-GCM encrypted `HttpOnly; SameSite=Lax` cookie (`accordbible_gdrive`). |
   | `POST /auth/google/logout` | Clears the `accordbible_gdrive` cookie. |
-  | `POST /api/notes/drive/sync` | Performs two-way timestamp sync between the visitor's `IndexedDB` notes and their own Google Drive `appDataFolder`. |
+  | `POST /api/notes/drive/sync` | Performs paginated 3-way hash sync between the visitor's `IndexedDB` notes (+ `localStorage` hash baseline) and their Google Drive `appDataFolder`, returning `{ uploaded, downloaded, removed, conflicts, updated[], deleted[], conflict_copies[], state, last_sync }`. |
 
 - **How the server chooses `redirect_uri` (in priority order):**
   1. `google_redirect_uri` in `accordbibleweb.json` (or `GOOGLE_REDIRECT_URI` env var)

@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -40,15 +42,22 @@ type WebNoteItem struct {
 
 // WebDriveSyncRequest is sent by the browser to sync its IndexedDB notes with the user's Google Drive.
 type WebDriveSyncRequest struct {
-	Notes []WebNoteItem `json:"notes"`
+	Notes []WebNoteItem     `json:"notes"`
+	State map[string]string `json:"state,omitempty"`
 }
 
-// WebDriveSyncResponse returns remote updates to apply in the browser's IndexedDB.
+// WebDriveSyncResponse returns remote updates and new 3-way hash state to apply in the browser.
 type WebDriveSyncResponse struct {
-	Uploaded   int           `json:"uploaded"`
-	Downloaded int           `json:"downloaded"`
-	Updated    []WebNoteItem `json:"updated"`
-	Error      string        `json:"error,omitempty"`
+	Uploaded       int               `json:"uploaded"`
+	Downloaded     int               `json:"downloaded"`
+	Removed        int               `json:"removed"`
+	Conflicts      int               `json:"conflicts"`
+	Updated        []WebNoteItem     `json:"updated"`
+	Deleted        []string          `json:"deleted,omitempty"`
+	ConflictCopies []WebNoteItem     `json:"conflict_copies,omitempty"`
+	State          map[string]string `json:"state,omitempty"`
+	LastSync       string            `json:"last_sync,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }
 
 func (s *WebServer) cookieKey() []byte {
@@ -301,7 +310,8 @@ func (s *WebServer) ensureFreshAccessToken(ctx context.Context, w http.ResponseW
 }
 
 // handleWebDriveSync performs per-user two-way sync between the browser's IndexedDB notes
-// and that user's own Google Drive appDataFolder (zero notes stored on the server).
+// and that user's own Google Drive appDataFolder using the exact same JSON wire format
+// as Desktop and Mobile (internal/notes/drive.go). Zero notes are stored on the server.
 func (s *WebServer) handleWebDriveSync(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
@@ -325,117 +335,557 @@ func (s *WebServer) handleWebDriveSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	type driveFile struct {
-		ID           string `json:"id"`
-		Name         string `json:"name"`
-		ModifiedTime string `json:"modifiedTime"`
-	}
-	listReq, _ := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name,modifiedTime)&pageSize=1000", nil)
-	listReq.Header.Set("Authorization", "Bearer "+accessToken)
-	listResp, err := http.DefaultClient.Do(listReq)
+	api := &httpDriveAppDataAPI{accessToken: accessToken, client: http.DefaultClient}
+	out, err := syncDriveNotesWithAPI(ctx, reqBody, api)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, WebDriveSyncResponse{Error: err.Error()})
+		out.Error = err.Error()
+		writeJSON(w, http.StatusBadGateway, out)
 		return
-	}
-	defer listResp.Body.Close()
-	var listData struct {
-		Files []driveFile `json:"files"`
-	}
-	_ = json.NewDecoder(listResp.Body).Decode(&listData)
-
-	remoteByPath := map[string]driveFile{}
-	for _, f := range listData.Files {
-		remoteByPath[f.Name] = f
-	}
-	localByPath := map[string]WebNoteItem{}
-	for _, n := range reqBody.Notes {
-		if strings.TrimSpace(n.Path) != "" {
-			localByPath[n.Path] = n
-		}
-	}
-
-	out := WebDriveSyncResponse{Updated: []WebNoteItem{}}
-	// Upload newer local notes.
-	for path, local := range localByPath {
-		if local.Deleted {
-			continue
-		}
-		rf, exists := remoteByPath[path]
-		var remoteMs int64
-		if exists {
-			if t, err := time.Parse(time.RFC3339, rf.ModifiedTime); err == nil {
-				remoteMs = t.UnixMilli()
-			}
-		}
-		if !exists || local.UpdatedAt > remoteMs+2000 {
-			if err := uploadDriveAppDataFile(ctx, accessToken, rf.ID, path, local.Content); err == nil {
-				out.Uploaded++
-			}
-		}
-	}
-	// Download newer remote notes.
-	for path, rf := range remoteByPath {
-		var remoteMs int64
-		if t, err := time.Parse(time.RFC3339, rf.ModifiedTime); err == nil {
-			remoteMs = t.UnixMilli()
-		}
-		local, exists := localByPath[path]
-		if !exists || remoteMs > local.UpdatedAt+2000 {
-			dlReq, _ := http.NewRequestWithContext(ctx, http.MethodGet,
-				"https://www.googleapis.com/drive/v3/files/"+url.PathEscape(rf.ID)+"?alt=media", nil)
-			dlReq.Header.Set("Authorization", "Bearer "+accessToken)
-			dlResp, err := http.DefaultClient.Do(dlReq)
-			if err == nil {
-				body, _ := io.ReadAll(io.LimitReader(dlResp.Body, 4<<20))
-				dlResp.Body.Close()
-				if dlResp.StatusCode == http.StatusOK {
-					out.Updated = append(out.Updated, WebNoteItem{
-						Path:      path,
-						Content:   string(body),
-						UpdatedAt: remoteMs,
-					})
-					out.Downloaded++
-				}
-			}
-		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-func uploadDriveAppDataFile(ctx context.Context, accessToken, existingID, name, content string) error {
-	if existingID != "" {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPatch,
-			"https://www.googleapis.com/upload/drive/v3/files/"+url.PathEscape(existingID)+"?uploadType=media",
-			strings.NewReader(content))
-		req.Header.Set("Authorization", "Bearer "+accessToken)
-		req.Header.Set("Content-Type", "text/markdown; charset=utf-8")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return err
+type driveAppDataFile struct {
+	ID           string
+	Name         string
+	ModifiedTime time.Time
+}
+
+type driveAppDataAPI interface {
+	List(ctx context.Context) ([]driveAppDataFile, error)
+	Get(ctx context.Context, id string) (string, error)
+	Put(ctx context.Context, existingID, name, content string) (string, error)
+	Delete(ctx context.Context, id string) error
+}
+
+type httpDriveAppDataAPI struct {
+	accessToken string
+	client      *http.Client
+}
+
+func (g *httpDriveAppDataAPI) List(ctx context.Context) ([]driveAppDataFile, error) {
+	var out []driveAppDataFile
+	page := ""
+	for {
+		q := url.Values{}
+		q.Set("spaces", "appDataFolder")
+		q.Set("pageSize", "100")
+		q.Set("q", "trashed=false")
+		q.Set("fields", "nextPageToken,files(id,name,modifiedTime)")
+		if page != "" {
+			q.Set("pageToken", page)
 		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.googleapis.com/drive/v3/files?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+g.accessToken)
+		resp, err := g.client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
-		return nil
+		if resp.StatusCode >= 300 {
+			return nil, fmt.Errorf("could not list Drive notes: %s", strings.TrimSpace(string(raw)))
+		}
+		var payload struct {
+			Next  string `json:"nextPageToken"`
+			Files []struct {
+				ID           string `json:"id"`
+				Name         string `json:"name"`
+				ModifiedTime string `json:"modifiedTime"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return nil, err
+		}
+		for _, f := range payload.Files {
+			mod, _ := time.Parse(time.RFC3339, f.ModifiedTime)
+			out = append(out, driveAppDataFile{ID: f.ID, Name: f.Name, ModifiedTime: mod})
+		}
+		if payload.Next == "" {
+			break
+		}
+		page = payload.Next
 	}
-	boundary := "accordbible-web-note"
-	meta, _ := json.Marshal(map[string]any{
-		"name":    name,
-		"parents": []string{"appDataFolder"},
-	})
+	return out, nil
+}
+
+func (g *httpDriveAppDataAPI) Get(ctx context.Context, id string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"https://www.googleapis.com/drive/v3/files/"+url.PathEscape(id)+"?alt=media", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+g.accessToken)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("could not read a Drive note: %s", strings.TrimSpace(string(raw)))
+	}
+	return string(raw), nil
+}
+
+func (g *httpDriveAppDataAPI) Put(ctx context.Context, existingID, name, body string) (string, error) {
+	meta := map[string]any{"name": name}
+	endpoint := "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+	method := http.MethodPost
+	if existingID == "" {
+		meta["parents"] = []string{"appDataFolder"}
+	} else {
+		endpoint = "https://www.googleapis.com/upload/drive/v3/files/" + url.PathEscape(existingID) + "?uploadType=multipart"
+		method = http.MethodPatch
+	}
+	metaJSON, _ := json.Marshal(meta)
+	boundary := "accordbible-note"
 	var buf bytes.Buffer
-	buf.WriteString("--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")
-	buf.Write(meta)
-	buf.WriteString("\r\n--" + boundary + "\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n")
-	buf.WriteString(content)
-	buf.WriteString("\r\n--" + boundary + "--\r\n")
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", &buf)
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	fmt.Fprintf(&buf, "--%s\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n%s\r\n", boundary, metaJSON)
+	fmt.Fprintf(&buf, "--%s\r\nContent-Type: application/json\r\n\r\n%s\r\n--%s--", boundary, body, boundary)
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, &buf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+g.accessToken)
 	req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("could not save a note to Drive: %s", strings.TrimSpace(string(raw)))
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &saved)
+	if saved.ID == "" {
+		saved.ID = existingID
+	}
+	return saved.ID, nil
+}
+
+func (g *httpDriveAppDataAPI) Delete(ctx context.Context, id string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
+		"https://www.googleapis.com/drive/v3/files/"+url.PathEscape(id), nil)
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	req.Header.Set("Authorization", "Bearer "+g.accessToken)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("could not remove a Drive note: %s", strings.TrimSpace(string(raw)))
+	}
 	return nil
+}
+
+var (
+	webBCVNoteRe    = regexp.MustCompile(`^\d+_\d+_\d+$`)
+	webLegacyVerse  = regexp.MustCompile(`^v_(\d+_\d+_\d+)\.md$`)
+	webLegacyChap   = regexp.MustCompile(`^c_(\d+_\d+)\.md$`)
+	webLegacyBook   = regexp.MustCompile(`^b_(\d+)\.md$`)
+)
+
+// canonicalNoteID converts either a Desktop/Mobile Drive filename, a legacy Web .md
+// filename, or a local IndexedDB path into the canonical note ID shared by all platforms:
+// - Verse/Chapter/Book: "<b>_<c>_<v>" (e.g. "43_3_16", "43_3_0", "43_0_0")
+// - Notepad: "notepad"
+// - Topic: "topic:<slug>"
+func canonicalNoteID(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "bible_index.json" {
+		return "", false
+	}
+	// Canonical Drive JSON format (Desktop & Mobile).
+	if strings.HasSuffix(name, ".json") {
+		base := strings.TrimSuffix(name, ".json")
+		if webBCVNoteRe.MatchString(base) {
+			return base, true
+		}
+		if strings.HasPrefix(base, "topic_") {
+			slug := strings.TrimSpace(strings.TrimPrefix(base, "topic_"))
+			if slug == "" || strings.EqualFold(slug, "notepad") {
+				return "notepad", true
+			}
+			if isValidTopicSlug(slug) {
+				return "topic:" + slug, true
+			}
+		}
+		return "", false
+	}
+	// Legacy Web .md paths / Drive files.
+	if m := webLegacyVerse.FindStringSubmatch(name); m != nil {
+		return m[1], true
+	}
+	if m := webLegacyChap.FindStringSubmatch(name); m != nil {
+		return m[1] + "_0", true
+	}
+	if m := webLegacyBook.FindStringSubmatch(name); m != nil {
+		return m[1] + "_0_0", true
+	}
+	// Local canonical .md paths (shared with Desktop/Mobile notes/ directory).
+	if strings.EqualFold(name, "notepad.md") || strings.EqualFold(name, "notepad") {
+		return "notepad", true
+	}
+	if strings.HasPrefix(name, "topics/") && strings.HasSuffix(strings.ToLower(name), ".md") {
+		slug := strings.TrimSpace(name[len("topics/") : len(name)-3])
+		if strings.EqualFold(slug, "notepad") {
+			return "notepad", true
+		}
+		if isValidTopicSlug(slug) {
+			return "topic:" + slug, true
+		}
+		return "", false
+	}
+	if strings.HasSuffix(strings.ToLower(name), ".md") {
+		base := name[:len(name)-3]
+		if webBCVNoteRe.MatchString(base) {
+			return base, true
+		}
+	}
+	if webBCVNoteRe.MatchString(name) {
+		return name, true
+	}
+	return "", false
+}
+
+func isValidTopicSlug(slug string) bool {
+	if slug == "" || strings.Contains(slug, "/") || strings.Contains(slug, "\\") || strings.Contains(slug, "..") || strings.HasPrefix(slug, ".") {
+		return false
+	}
+	for _, r := range slug {
+		if r < 32 || r == ':' || r == '*' || r == '?' || r == '"' || r == '<' || r == '>' || r == '|' {
+			return false
+		}
+	}
+	return true
+}
+
+func driveRemoteFileName(id string) string {
+	if id == "notepad" {
+		return "topic_notepad.json"
+	}
+	if strings.HasPrefix(id, "topic:") {
+		return "topic_" + strings.TrimPrefix(id, "topic:") + ".json"
+	}
+	return id + ".json"
+}
+
+func localNotePathForID(id string) string {
+	if id == "notepad" {
+		return "notepad.md"
+	}
+	if strings.HasPrefix(id, "topic:") {
+		return "topics/" + strings.TrimPrefix(id, "topic:") + ".md"
+	}
+	return id + ".md"
+}
+
+func encodeDriveNotePayload(id, content string) string {
+	if id == "notepad" {
+		b, _ := json.Marshal(map[string]string{"topic": "notepad", "content": content})
+		return string(b)
+	}
+	if strings.HasPrefix(id, "topic:") {
+		b, _ := json.Marshal(map[string]string{"topic": strings.TrimPrefix(id, "topic:"), "content": content})
+		return string(b)
+	}
+	b, _ := json.Marshal(map[string]string{"verse_id": id, "content": content})
+	return string(b)
+}
+
+func decodeDriveNotePayload(raw string) string {
+	var obj map[string]string
+	if json.Unmarshal([]byte(raw), &obj) == nil {
+		if content, ok := obj["content"]; ok {
+			return content
+		}
+	}
+	return raw
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func conflictCopyPath(id string, now time.Time) string {
+	safeID := strings.NewReplacer(":", "_", "/", "_", "\\", "_").Replace(id)
+	return fmt.Sprintf("conflicts/%s-%s.md", safeID, now.UTC().Format("20060102-150405"))
+}
+
+func syncDriveNotesWithAPI(ctx context.Context, reqBody WebDriveSyncRequest, api driveAppDataAPI) (WebDriveSyncResponse, error) {
+	out := WebDriveSyncResponse{
+		Updated:        []WebNoteItem{},
+		Deleted:        []string{},
+		ConflictCopies: []WebNoteItem{},
+		State:          map[string]string{},
+	}
+	remote, err := api.List(ctx)
+	if err != nil {
+		return out, err
+	}
+
+	prevState := reqBody.State
+	if prevState == nil {
+		prevState = map[string]string{}
+	}
+
+	var indexFile driveAppDataFile
+	haveIndex := false
+	remoteByID := map[string]driveAppDataFile{}
+	remoteIsCanonical := map[string]bool{}
+	for _, f := range remote {
+		if f.Name == "bible_index.json" {
+			indexFile = f
+			haveIndex = true
+			continue
+		}
+		id, ok := canonicalNoteID(f.Name)
+		if !ok {
+			continue
+		}
+		isCanon := strings.HasSuffix(f.Name, ".json")
+		existing, exists := remoteByID[id]
+		if !exists || (isCanon && !remoteIsCanonical[id]) || (isCanon == remoteIsCanonical[id] && f.ModifiedTime.After(existing.ModifiedTime)) {
+			remoteByID[id] = f
+			remoteIsCanonical[id] = isCanon
+		}
+	}
+
+	localByID := map[string]WebNoteItem{}
+	for _, n := range reqBody.Notes {
+		id, ok := canonicalNoteID(n.Path)
+		if !ok || n.Deleted || strings.TrimSpace(n.Content) == "" {
+			continue
+		}
+		prev, exists := localByID[id]
+		if !exists || n.UpdatedAt >= prev.UpdatedAt {
+			localByID[id] = n
+		}
+	}
+
+	ids := map[string]bool{}
+	for id := range localByID {
+		ids[id] = true
+	}
+	for id := range remoteByID {
+		ids[id] = true
+	}
+	for id := range prevState {
+		ids[id] = true
+	}
+
+	nextState := map[string]string{}
+	bibleIndex := map[string]bool{}
+
+	for id := range ids {
+		loc, haveLocal := localByID[id]
+		rem, haveRemote := remoteByID[id]
+		remoteContent := ""
+		if haveRemote {
+			raw, err := api.Get(ctx, rem.ID)
+			if err != nil {
+				return out, err
+			}
+			remoteContent = decodeDriveNotePayload(raw)
+		}
+
+		localHash := ""
+		if haveLocal {
+			localHash = sha256Hex(loc.Content)
+		}
+		remoteHash := ""
+		if haveRemote {
+			remoteHash = sha256Hex(remoteContent)
+		}
+		lastHash := prevState[id]
+
+		// Identical content on both sides.
+		if localHash == remoteHash {
+			// If remote was stored under a legacy Web .md name, migrate it to canonical JSON.
+			if haveRemote && !remoteIsCanonical[id] {
+				if _, err := api.Put(ctx, "", driveRemoteFileName(id), encodeDriveNotePayload(id, loc.Content)); err == nil {
+					_ = api.Delete(ctx, rem.ID)
+					out.Uploaded++
+				}
+			}
+			if localHash != "" {
+				nextState[id] = localHash
+				if webBCVNoteRe.MatchString(id) {
+					bibleIndex[id] = true
+				}
+			}
+			continue
+		}
+
+		localChanged := localHash != lastHash
+		remoteChanged := remoteHash != lastHash
+
+		switch {
+		case remoteChanged && !localChanged:
+			if !haveRemote {
+				out.Deleted = append(out.Deleted, localNotePathForID(id))
+				out.Removed++
+			} else {
+				modMs := rem.ModifiedTime.UnixMilli()
+				if modMs <= 0 {
+					modMs = time.Now().UnixMilli()
+				}
+				out.Updated = append(out.Updated, WebNoteItem{
+					Path:      localNotePathForID(id),
+					Content:   remoteContent,
+					UpdatedAt: modMs,
+				})
+				out.Downloaded++
+				nextState[id] = remoteHash
+				if webBCVNoteRe.MatchString(id) {
+					bibleIndex[id] = true
+				}
+			}
+		case localChanged && !remoteChanged:
+			if !haveLocal {
+				if haveRemote {
+					if err := api.Delete(ctx, rem.ID); err != nil {
+						return out, err
+					}
+					out.Removed++
+				}
+			} else {
+				targetID := ""
+				if haveRemote && remoteIsCanonical[id] {
+					targetID = rem.ID
+				}
+				if _, err := api.Put(ctx, targetID, driveRemoteFileName(id), encodeDriveNotePayload(id, loc.Content)); err != nil {
+					return out, err
+				}
+				if haveRemote && !remoteIsCanonical[id] {
+					_ = api.Delete(ctx, rem.ID)
+				}
+				out.Uploaded++
+				nextState[id] = localHash
+				if webBCVNoteRe.MatchString(id) {
+					bibleIndex[id] = true
+				}
+			}
+		default:
+			// Both sides changed (or initial sync with differing content).
+			if !haveLocal && haveRemote {
+				if lastHash != "" {
+					// Deleted locally while edited remotely: preserve remote copy in conflicts/ and delete remote (matches drive.go).
+					now := time.Now().UTC()
+					if strings.TrimSpace(remoteContent) != "" {
+						out.ConflictCopies = append(out.ConflictCopies, WebNoteItem{
+							Path:      conflictCopyPath(id, now),
+							Content:   remoteContent,
+							UpdatedAt: now.UnixMilli(),
+						})
+						out.Conflicts++
+					}
+					if err := api.Delete(ctx, rem.ID); err != nil {
+						return out, err
+					}
+					out.Removed++
+				} else {
+					modMs := rem.ModifiedTime.UnixMilli()
+					if modMs <= 0 {
+						modMs = time.Now().UnixMilli()
+					}
+					out.Updated = append(out.Updated, WebNoteItem{
+						Path:      localNotePathForID(id),
+						Content:   remoteContent,
+						UpdatedAt: modMs,
+					})
+					out.Downloaded++
+					nextState[id] = remoteHash
+					if webBCVNoteRe.MatchString(id) {
+						bibleIndex[id] = true
+					}
+				}
+			} else if haveLocal && !haveRemote {
+				if _, err := api.Put(ctx, "", driveRemoteFileName(id), encodeDriveNotePayload(id, loc.Content)); err != nil {
+					return out, err
+				}
+				out.Uploaded++
+				nextState[id] = localHash
+				if webBCVNoteRe.MatchString(id) {
+					bibleIndex[id] = true
+				}
+			} else {
+				now := time.Now().UTC()
+				out.Conflicts++
+				localWins := loc.UpdatedAt >= rem.ModifiedTime.UnixMilli()
+				if localWins {
+					if strings.TrimSpace(remoteContent) != "" {
+						out.ConflictCopies = append(out.ConflictCopies, WebNoteItem{
+							Path:      conflictCopyPath(id, now),
+							Content:   remoteContent,
+							UpdatedAt: now.UnixMilli(),
+						})
+					}
+					targetID := ""
+					if haveRemote && remoteIsCanonical[id] {
+						targetID = rem.ID
+					}
+					if _, err := api.Put(ctx, targetID, driveRemoteFileName(id), encodeDriveNotePayload(id, loc.Content)); err != nil {
+						return out, err
+					}
+					if haveRemote && !remoteIsCanonical[id] {
+						_ = api.Delete(ctx, rem.ID)
+					}
+					out.Uploaded++
+					nextState[id] = localHash
+				} else {
+					if strings.TrimSpace(loc.Content) != "" {
+						out.ConflictCopies = append(out.ConflictCopies, WebNoteItem{
+							Path:      conflictCopyPath(id, now),
+							Content:   loc.Content,
+							UpdatedAt: now.UnixMilli(),
+						})
+					}
+					modMs := rem.ModifiedTime.UnixMilli()
+					if modMs <= 0 {
+						modMs = time.Now().UnixMilli()
+					}
+					out.Updated = append(out.Updated, WebNoteItem{
+						Path:      localNotePathForID(id),
+						Content:   remoteContent,
+						UpdatedAt: modMs,
+					})
+					out.Downloaded++
+					nextState[id] = remoteHash
+				}
+				if webBCVNoteRe.MatchString(id) {
+					bibleIndex[id] = true
+				}
+			}
+		}
+	}
+
+	// Keep bible_index.json updated on Drive so Desktop/Mobile stay consistent.
+	if out.Uploaded > 0 || out.Removed > 0 || !haveIndex {
+		indexBody, _ := json.Marshal(bibleIndex)
+		idxID := ""
+		if haveIndex {
+			idxID = indexFile.ID
+		}
+		if _, err := api.Put(ctx, idxID, "bible_index.json", string(indexBody)); err != nil {
+			return out, err
+		}
+	}
+
+	out.State = nextState
+	out.LastSync = time.Now().UTC().Format(time.RFC3339)
+	return out, nil
 }

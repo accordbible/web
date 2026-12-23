@@ -62,18 +62,20 @@
           <q-item-section avatar><q-icon name="qr_code_2" size="xs" /></q-item-section>
           <q-item-section>{{ store.t('URL & QR Code') }}</q-item-section>
         </q-item>
-        <q-item clickable @click="shareFromDrawer('bible')">
-          <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
-          <q-item-section>{{ store.t('Bible Area Only') }}</q-item-section>
-        </q-item>
-        <q-item clickable @click="shareFromDrawer('tool')">
-          <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
-          <q-item-section>{{ store.t('Tool Area Only') }}</q-item-section>
-        </q-item>
-        <q-item clickable @click="shareFromDrawer('both')">
-          <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
-          <q-item-section>{{ store.t('Bible + Tool Areas') }}</q-item-section>
-        </q-item>
+        <template v-if="!isWebMode">
+          <q-item clickable @click="shareFromDrawer('bible')">
+            <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
+            <q-item-section>{{ store.t('Bible Area Only') }}</q-item-section>
+          </q-item>
+          <q-item clickable @click="shareFromDrawer('tool')">
+            <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
+            <q-item-section>{{ store.t('Tool Area Only') }}</q-item-section>
+          </q-item>
+          <q-item clickable @click="shareFromDrawer('both')">
+            <q-item-section avatar><q-icon name="share" size="xs" /></q-item-section>
+            <q-item-section>{{ store.t('Bible + Tool Areas') }}</q-item-section>
+          </q-item>
+        </template>
 
         <q-separator class="q-my-sm" />
         <q-item-label header class="text-weight-bold text-primary">{{ store.t('Information') }}</q-item-label>
@@ -102,7 +104,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { callGo } from '../../bridge/wails'
+import { callGo, isWebMode } from '../../bridge/wails'
 import { selectionForSearch } from '../../composables/useBibleEvents'
 import { type PrintScope, shareActiveArea } from '../../utils/print'
 import { useAppStore } from '../../stores/appStore'

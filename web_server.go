@@ -444,6 +444,25 @@ func (s *WebServer) handleRPC(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// TTS routing by host/client origin:
+	// - Loopback (localhost / 127.0.0.1 / ::1): wav -> native -> web
+	// - LAN (192.x.x.x): wav -> web (never native host speaker)
+	// - Remote/public: web only (never wav or native)
+	if methodName == "SpeakEnglish" || methodName == "SpeakChinese" || methodName == "SpeakOriginal" {
+		switch ttsAccessMode(r) {
+		case ttsModeRemote:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"result": map[string]any{
+					"mode":   "web",
+					"engine": "web",
+				},
+			})
+			return
+		case ttsModeLAN:
+			methodName += "WAVOnly"
+		}
+	}
+
 	// Agent methods run against the base App (so StreamWorkspacePrompt / CancelAIChat share state & event emitter).
 	target := s.appForRequest(r)
 	if agentOnlyMethods[methodName] {
@@ -803,6 +822,71 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+type ttsAccessKind int
+
+const (
+	ttsModeRemote ttsAccessKind = iota
+	ttsModeLAN
+	ttsModeLoopback
+)
+
+// ttsAccessMode classifies a request for server-side TTS:
+// - ttsModeLoopback: localhost / 127.0.0.1 / ::1 on both Host and client IP (wav -> native -> web)
+// - ttsModeLAN: 192.x.x.x on Host or client IP with no external origin (wav -> web, never native)
+// - ttsModeRemote: any other host or client IP (web only)
+func ttsAccessMode(r *http.Request) ttsAccessKind {
+	if r == nil {
+		return ttsModeRemote
+	}
+	if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
+		if classifyHostName(xfh) == ttsModeRemote {
+			return ttsModeRemote
+		}
+	}
+	hostKind := classifyHostName(r.Host)
+	if hostKind == ttsModeRemote {
+		return ttsModeRemote
+	}
+	ipKind := classifyClientIP(clientIP(r))
+	if ipKind == ttsModeRemote {
+		return ttsModeRemote
+	}
+	if hostKind == ttsModeLAN || ipKind == ttsModeLAN {
+		return ttsModeLAN
+	}
+	return ttsModeLoopback
+}
+
+func classifyHostName(raw string) ttsAccessKind {
+	h := strings.TrimSpace(raw)
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.ToLower(strings.Trim(h, "[]"))
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return ttsModeLoopback
+	}
+	if strings.HasPrefix(h, "192.") && net.ParseIP(h) != nil {
+		return ttsModeLAN
+	}
+	return ttsModeRemote
+}
+
+func classifyClientIP(raw string) ttsAccessKind {
+	s := strings.Trim(strings.TrimSpace(raw), "[]")
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return ttsModeRemote
+	}
+	if ip.IsLoopback() {
+		return ttsModeLoopback
+	}
+	if strings.HasPrefix(s, "192.") {
+		return ttsModeLAN
+	}
+	return ttsModeRemote
 }
 
 type ipRateLimiter struct {

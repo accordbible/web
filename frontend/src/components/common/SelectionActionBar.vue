@@ -5,7 +5,7 @@
     @pointerdown.stop
     @click.stop
   >
-    <q-btn flat dense round size="md" icon="share" @click="doShare">
+    <q-btn v-if="!isWebMode" flat dense round size="md" icon="share" @click="doShare">
       <q-tooltip>{{ store.t('Share') }}</q-tooltip>
     </q-btn>
     <q-btn flat dense round size="md" icon="content_copy" @click="doCopy">
@@ -48,7 +48,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
-import { callGo } from '../../bridge/wails'
+import { callGo, isWebMode } from '../../bridge/wails'
 import { hasWordSelection, selectionForSearchWithArea } from '../../composables/useBibleEvents'
 import { englishLookupState, triggerEnglishLookup } from '../../composables/useEnglishLookup'
 import { useAppStore } from '../../stores/appStore'

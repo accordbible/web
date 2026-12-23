@@ -23,7 +23,7 @@ ollama pull paraphrase-multilingual
 進行語義搜索前，請確認 Ollama 服務已在背景運行。
 
 ### 為什麼 同心聖經 代理中的某個 AI CLI（`agy`、`claude`、`grok`、`codex`）顯示為停用？
-同心聖經 只會啟用系統上已安裝且可執行的 CLI（搜尋 `PATH`、`~/.local/bin`、`~/.grok/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 與 `~/.nvm`）。請在終端機安裝並登入該 CLI，然後重新啟動 同心聖經（或重新開啟代理標籤頁）。下載連結與登入說明詳見 [同心聖經 代理](../agents/README.md#支援的本地-cli)。
+同心聖經 只會啟用系統上已安裝且可執行的 CLI（搜尋 `PATH`、`~/.local/bin`、`~/.grok/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 與 `~/.nvm`）。請在終端機安裝並登入該 CLI，然後重新啟動 同心聖經（或重新開啟代理標籤頁）。詳見 [遠端代理伺服器設定指南](../agents/remote_agent_server.md)。
 
 ---
 

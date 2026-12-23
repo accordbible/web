@@ -391,6 +391,16 @@ func pickMacVoice(accent string) string {
 // 3. `espeak-ng` / `spd-say` fallback on Linux, or
 // 4. WebView speechSynthesis (`mode: "web"`) on Windows (WebView2 OneCore voices) / fallback.
 func SpeakEnglish(text, accent string, ttsDirs []string) SpeakResult {
+	return speakEnglish(text, accent, ttsDirs, true)
+}
+
+// SpeakEnglishWAVOnly synthesizes WAV audio only (Piper / espeak-ng) and falls back to
+// browser Web Speech API ("web"), never invoking host-speaker commands ("say", "spd-say").
+func SpeakEnglishWAVOnly(text, accent string, ttsDirs []string) SpeakResult {
+	return speakEnglish(text, accent, ttsDirs, false)
+}
+
+func speakEnglish(text, accent string, ttsDirs []string, allowNative bool) SpeakResult {
 	text = strings.TrimSpace(text)
 	accent, lang := normalizeAccent(accent)
 	if text == "" {
@@ -424,7 +434,7 @@ func SpeakEnglish(text, accent string, ttsDirs []string) SpeakResult {
 	}
 
 	// 2. macOS built-in `say`
-	if runtime.GOOS == "darwin" {
+	if allowNative && runtime.GOOS == "darwin" {
 		voice := pickMacVoice(accent)
 		args := []string{}
 		if voice != "" {
@@ -456,13 +466,15 @@ func SpeakEnglish(text, accent string, ttsDirs []string) SpeakResult {
 				Voice:       v,
 			}
 		}
-		if bin, err := exec.LookPath("spd-say"); err == nil {
-			if err := startNative(exec.Command(bin, "-l", lang, text)); err == nil {
-				return SpeakResult{
-					Mode:   "native",
-					Lang:   lang,
-					Engine: "spd-say",
-					Voice:  lang,
+		if allowNative {
+			if bin, err := exec.LookPath("spd-say"); err == nil {
+				if err := startNative(exec.Command(bin, "-l", lang, text)); err == nil {
+					return SpeakResult{
+						Mode:   "native",
+						Lang:   lang,
+						Engine: "spd-say",
+						Voice:  lang,
+					}
 				}
 			}
 		}
@@ -735,6 +747,16 @@ func synthEspeak(voices []string, text string) ([]byte, string, string) {
 
 // SpeakChinese pronounces a Chinese word/phrase offline in Mandarin (zh-CN) or Cantonese (zh-HK).
 func SpeakChinese(text, accent string, ttsDirs []string) SpeakResult {
+	return speakChinese(text, accent, ttsDirs, true)
+}
+
+// SpeakChineseWAVOnly synthesizes WAV audio only and falls back to browser Web Speech API ("web"),
+// never invoking host-speaker commands ("say", "spd-say").
+func SpeakChineseWAVOnly(text, accent string, ttsDirs []string) SpeakResult {
+	return speakChinese(text, accent, ttsDirs, false)
+}
+
+func speakChinese(text, accent string, ttsDirs []string, allowNative bool) SpeakResult {
 	text = strings.TrimSpace(text)
 	accent, lang := normalizeChineseAccent(accent)
 	if text == "" {
@@ -786,7 +808,7 @@ func SpeakChinese(text, accent string, ttsDirs []string) SpeakResult {
 	}
 
 	// 3. macOS built-in `say`
-	if runtime.GOOS == "darwin" {
+	if allowNative && runtime.GOOS == "darwin" {
 		voice := pickMacChineseVoice(accent)
 		args := []string{}
 		if voice != "" {
@@ -818,17 +840,19 @@ func SpeakChinese(text, accent string, ttsDirs []string) SpeakResult {
 				Voice:       v,
 			}
 		}
-		if bin, err := exec.LookPath("spd-say"); err == nil {
-			spdLang := lang
-			if accent == "cantonese" {
-				spdLang = "yue"
-			}
-			if err := startNative(exec.Command(bin, "-l", spdLang, text)); err == nil {
-				return SpeakResult{
-					Mode:   "native",
-					Lang:   lang,
-					Engine: "spd-say",
-					Voice:  spdLang,
+		if allowNative {
+			if bin, err := exec.LookPath("spd-say"); err == nil {
+				spdLang := lang
+				if accent == "cantonese" {
+					spdLang = "yue"
+				}
+				if err := startNative(exec.Command(bin, "-l", spdLang, text)); err == nil {
+					return SpeakResult{
+						Mode:   "native",
+						Lang:   lang,
+						Engine: "spd-say",
+						Voice:  spdLang,
+					}
 				}
 			}
 		}
@@ -1018,6 +1042,16 @@ func pickMacOriginalVoice(lang string) string {
 // 3. Linux `espeak-ng` / `spd-say` fallback, or
 // 4. WebView speechSynthesis fallback.
 func SpeakOriginal(text, lang string, ttsDirs []string) SpeakResult {
+	return speakOriginal(text, lang, ttsDirs, true)
+}
+
+// SpeakOriginalWAVOnly synthesizes WAV audio only and falls back to browser Web Speech API ("web"),
+// never invoking host-speaker commands ("say", "spd-say").
+func SpeakOriginalWAVOnly(text, lang string, ttsDirs []string) SpeakResult {
+	return speakOriginal(text, lang, ttsDirs, false)
+}
+
+func speakOriginal(text, lang string, ttsDirs []string, allowNative bool) SpeakResult {
 	normLang, bcp47 := normalizeOriginalLang(lang)
 	if normLang == "" {
 		return SpeakResult{Mode: "error", Error: "unsupported language"}
@@ -1054,7 +1088,7 @@ func SpeakOriginal(text, lang string, ttsDirs []string) SpeakResult {
 	}
 
 	// 2. macOS built-in `say`
-	if runtime.GOOS == "darwin" {
+	if allowNative && runtime.GOOS == "darwin" {
 		voice := pickMacOriginalVoice(normLang)
 		args := []string{}
 		if voice != "" {
@@ -1086,13 +1120,15 @@ func SpeakOriginal(text, lang string, ttsDirs []string) SpeakResult {
 				Voice:       v,
 			}
 		}
-		if bin, err := exec.LookPath("spd-say"); err == nil {
-			if err := startNative(exec.Command(bin, "-l", bcp47, clean)); err == nil {
-				return SpeakResult{
-					Mode:   "native",
-					Lang:   bcp47,
-					Engine: "spd-say",
-					Voice:  bcp47,
+		if allowNative {
+			if bin, err := exec.LookPath("spd-say"); err == nil {
+				if err := startNative(exec.Command(bin, "-l", bcp47, clean)); err == nil {
+					return SpeakResult{
+						Mode:   "native",
+						Lang:   bcp47,
+						Engine: "spd-say",
+						Voice:  bcp47,
+					}
 				}
 			}
 		}

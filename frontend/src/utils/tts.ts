@@ -1,7 +1,21 @@
-import { callGo } from '../bridge/wails'
+import { callGo, isWebMode } from '../bridge/wails'
 
 export type EnglishAccent = 'american' | 'british'
 export type ChineseAccent = 'mandarin' | 'cantonese'
+
+function isLocalTTSAllowed(): boolean {
+  if (!isWebMode) return true
+  if (typeof window === 'undefined') return false
+  const host = (window.location.hostname || '').toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host.startsWith('192.')
+}
+
+function isNativeTTSAllowed(): boolean {
+  if (!isWebMode) return true
+  if (typeof window === 'undefined') return false
+  const host = (window.location.hostname || '').toLowerCase()
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+}
 
 const HAN_RE = /\p{Script=Han}/u
 const HEB_RE = /[\u0590-\u05FF]/
@@ -82,6 +96,10 @@ export async function speakEnglish(text: string, accent?: string) {
   const lang = normAccent === 'british' ? 'en-GB' : 'en-US'
   stopEnglishSpeech()
 
+  if (!isLocalTTSAllowed()) {
+    speakWeb(clean, lang)
+    return
+  }
 
   try {
     const res = await callGo<SpeakResult>('SpeakEnglish', clean, normAccent)
@@ -94,7 +112,7 @@ export async function speakEnglish(text: string, accent?: string) {
       await audio.play()
       return
     }
-    if (res?.mode === 'native') {
+    if (res?.mode === 'native' && isNativeTTSAllowed()) {
       return
     }
     speakWeb(clean, res?.lang || lang)
@@ -110,6 +128,10 @@ export async function speakChinese(text: string, accent?: string) {
   const lang = normAccent === 'cantonese' ? 'zh-HK' : 'zh-CN'
   stopEnglishSpeech()
 
+  if (!isLocalTTSAllowed()) {
+    speakWeb(clean, lang)
+    return
+  }
 
   try {
     const res = await callGo<SpeakResult>('SpeakChinese', clean, normAccent)
@@ -122,7 +144,7 @@ export async function speakChinese(text: string, accent?: string) {
       await audio.play()
       return
     }
-    if (res?.mode === 'native') {
+    if (res?.mode === 'native' && isNativeTTSAllowed()) {
       return
     }
     speakWeb(clean, res?.lang || lang)
@@ -138,6 +160,10 @@ export async function speakOriginal(text: string, lang: 'hebrew' | 'greek') {
   const prepared = prepareOriginalForWebTTS(clean, lang) || clean
   stopEnglishSpeech()
 
+  if (!isLocalTTSAllowed()) {
+    speakWeb(prepared, bcp47)
+    return
+  }
 
   try {
     const res = await callGo<SpeakResult>('SpeakOriginal', clean, lang)
@@ -150,7 +176,7 @@ export async function speakOriginal(text: string, lang: 'hebrew' | 'greek') {
       await audio.play()
       return
     }
-    if (res?.mode === 'native') {
+    if (res?.mode === 'native' && isNativeTTSAllowed()) {
       return
     }
     speakWeb(prepared, res?.lang || bcp47)

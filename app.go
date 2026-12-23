@@ -600,6 +600,22 @@ func (a *App) SpeakEnglish(text, accent string) tts.SpeakResult {
 	return tts.SpeakEnglish(text, accent, dirs)
 }
 
+// SpeakEnglishWAVOnly pronounces English using WAV synthesis only (never host speakers),
+// falling back to browser Web Speech API ("web"). Used for LAN (192.x.x.x) web clients.
+func (a *App) SpeakEnglishWAVOnly(text, accent string) tts.SpeakResult {
+	if strings.TrimSpace(accent) == "" {
+		accent = a.cfg.GetSettings().EnglishAccent
+	}
+	dirs := []string{}
+	if a.cfg.IsCustomAuthorized() && a.cfg.CustomDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.CustomDir, "tts"))
+	}
+	if a.cfg.DataDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.DataDir, "tts"))
+	}
+	return tts.SpeakEnglishWAVOnly(text, accent, dirs)
+}
+
 // LookupChineseWord resolves a Traditional or Simplified Chinese word/character
 // against ~/biblemate/data/lookup/chinese.sqlite (MOEDict + CC-CEDICT) and
 // biblical names in ~/biblemate/data/lookup/english.sqlite.
@@ -630,6 +646,21 @@ func (a *App) SpeakChinese(text, accent string) tts.SpeakResult {
 		dirs = append(dirs, filepath.Join(a.cfg.DataDir, "tts"))
 	}
 	return tts.SpeakChinese(text, accent, dirs)
+}
+
+// SpeakChineseWAVOnly pronounces Chinese using WAV synthesis only (never host speakers).
+func (a *App) SpeakChineseWAVOnly(text, accent string) tts.SpeakResult {
+	if strings.TrimSpace(accent) == "" {
+		accent = a.cfg.GetSettings().ChineseAccent
+	}
+	dirs := []string{}
+	if a.cfg.IsCustomAuthorized() && a.cfg.CustomDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.CustomDir, "tts"))
+	}
+	if a.cfg.DataDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.DataDir, "tts"))
+	}
+	return tts.SpeakChineseWAVOnly(text, accent, dirs)
 }
 
 // LookupOriginalWord resolves a Hebrew or Greek word against morphology.sqlite and morphologyLXX.sqlite.
@@ -675,6 +706,18 @@ func (a *App) SpeakOriginal(text, lang string) tts.SpeakResult {
 		dirs = append(dirs, filepath.Join(a.cfg.DataDir, "tts"))
 	}
 	return tts.SpeakOriginal(text, lang, dirs)
+}
+
+// SpeakOriginalWAVOnly pronounces Hebrew or Greek using WAV synthesis only (never host speakers).
+func (a *App) SpeakOriginalWAVOnly(text, lang string) tts.SpeakResult {
+	dirs := []string{}
+	if a.cfg.IsCustomAuthorized() && a.cfg.CustomDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.CustomDir, "tts"))
+	}
+	if a.cfg.DataDir != "" {
+		dirs = append(dirs, filepath.Join(a.cfg.DataDir, "tts"))
+	}
+	return tts.SpeakOriginalWAVOnly(text, lang, dirs)
 }
 
 // GetBibleWordNote returns the word card for an LXX or SBL Greek word.

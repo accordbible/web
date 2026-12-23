@@ -60,7 +60,7 @@ cd frontend && npx cap open ios
 如果希望不經過 Google Play 直接將安裝檔分享給朋友或測試人員：
 
 - **偵錯版 APK：** 在 `frontend/android` 執行 `./gradlew assembleDebug`，會產出 `frontend/android/app/build/outputs/apk/debug/app-debug.apk`。
-- **已簽署發佈版 APK：** 設定好 `signingConfigs.release` 後（見[將 Android 應用程式發佈至 Google Play 商店](publishing_android_play_store.md)），執行 `./gradlew assembleRelease` 可產出 `frontend/android/app/build/outputs/apk/release/app-release.apk`。
+- **Web 部署與建置**：請參閱 [部署與設定參考](../../english/development/deployment_and_config.md)。
 - **安裝方式：** 接收者在 Android 手機上開啟 `.apk`，依提示允許 **「安裝未知的應用程式」** 後點選**安裝**即可。
 
 ### Android 相容性與首次啟動行為

@@ -1,67 +1,87 @@
-# Data Access, Bindings & Extending
+# Data, SQLite Pool, Exports & RPC Surface
+
+This reference documents how **AccordBible Web** opens and queries SQLite modules, syncs libraries from GitHub, generates pure-Go exports, and exposes its RPC and REST APIs.
 
 ---
 
-## SQLite Pool & In-Memory Lookups (`internal/db/`)
+## 1. SQLite Connection Pool (`internal/db/pool.go`)
 
-- `internal/db/pool.go` manages concurrent read access to `.bible`, `.commentary`, `.lexicon`, `.book`, `.clause`, `morphology.sqlite`, `images.sqlite`, and `vectors/*.db` under `~/accordbible/data/` and `~/accordbible/data_custom/`.
-- `internal/db/tooltips.go` provides sub-2ms in-memory lookups for Hebrew/Greek word morphology and Strong's lexicons.
-- `internal/db/vectors.go` performs cosine similarity ranking against local vector embeddings when Semantic Search is used.
+AccordBible uses the pure-Go **`modernc.org/sqlite`** driver (zero CGO).
 
----
-
-## Wails Bindings (`app.go`)
-
-Every exported method on `*App` in `app.go` (plus `app_update.go`, `journey_map.go`, `playlist.go`, `workspace_files.go`) is bound to the frontend by Wails (`frontend/wailsjs/go/main/App`).
-> [!NOTE]
-> `main.go` calls `keepWailsMethods()` so Go's linker retains reflection-called `App` methods.
-
-Key method groups:
-- **Settings & Resources**: `GetSettings`, `SaveSettings`, `GetResources`, `RescanResources`, `GetTranslations`
-- **Bibles & Search**: `GetBibleChapterHTML`, `GetBibleChapterVerses`, `CompareVerse`, `SearchBible`, `SearchBibleAll`, `GetTooltipData`
-- **Study Tools**: `GetCommentary`, `GetCommentarySpan`, `GetMorphology`, `GetXrefs`, `GetTSKE`, `GetChapterIndexes`, `GetBookIndexes`, etc.
-- **Notes & Exports**: `GetNote`, `SaveNote`, `GetNotepad`, `SaveNotepad`, `ConnectGoogleDrive`, `SyncNotesNow`, `ExportTXT`, `ExportDOCX`, `ExportXLSX`, `SavePNG`
-- **Agents**: `GetAgentBackends`, `GetAgentCatalog`, `StreamWorkspacePrompt`, `RunAgentLookup`
+- **`OpenReadOnly(path)`**: opens library databases with:
+  ```text
+  file:<path>?mode=ro&immutable=1&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)
+  ```
+  - Pooled globally in `dbPool` by path with `SetMaxOpenConns(8)` and `SetMaxIdleConns(2)`.
+  - Safe for high-concurrency read-only multi-tenant web traffic.
+- **`OpenReadWrite(path)`**: opens writable databases with `busy_timeout(5000)` and `journal_mode(WAL)` (keyed as `rw:<path>`).
+- **`CloseAll()`**: cleanly closes all pooled connections (called before library upgrades in `runStartupSync` and on graceful shutdown).
+- **Custom `REGEXP` scalar function**: registered in `init()` using Go's `regexp.Compile` with an in-memory cache of up to 512 compiled patterns, enabling regex Bible searches directly in SQLite queries.
 
 ---
 
-## Query Engine (`internal/api/query_engine.go`)
+## 2. Library Layout & Data Sync (`internal/install/`)
 
-The triple-colon query engine powers both the **Quick Search** bar and the optional **Local HTTP API** (`/api/data`, `/api`). It parses `keyword:::options:::query` strings and dispatches to the same `internal/db` and `internal/parser` functions used by the GUI.
+Under `data_root` (default `~/accordbible`, Docker `/data/accordbible`):
+
+- `data/` — public libraries (Bibles, commentaries, lexicons, clauses, `clauses_lxx`, reference books, `images.sqlite`, `audio/bibles/`, `podcast/`)
+- `data_custom/` — optional private libraries (same structure; see [Custom Resources](../integrations/custom_resources.md))
+- `biblemate/`, `bibles/`, `export/`, `images/`, `docs/`, `notes/` — agent workspace folders (see [AccordBible Agents](../agents/accordbible_agents.md))
+
+### Startup Sync (`runStartupSync` in `main.go`)
+Unless `--skip-sync` or `ACCORDBIBLE_SKIP_SYNC=true` is set, the server calls:
+```go
+install.Prepare(ctx, install.Request{
+    UserDir:       app.cfg.UserDir,
+    DataDir:       app.cfg.DataDir,
+    CustomDir:     app.cfg.CustomDir,
+    CustomToken:   webCfg.DeveloperDataToken,
+    SelectiveMode: false,
+    BeforeReplace: func() { db.CloseAll() },
+})
+```
+- Tracks installed GitHub blob SHAs (single string or multi-part array) in `.installed_manifest.json` (`internal/install/manifest.go`) using atomic `.tmp` + rename writes.
+- When `sync_audio` is `true`, calls `install.AudioChoicesWithCustom(...)` and deduplicates variants per module via `selectAudioChoicesForSync()`.
+- Custom modules and private audio catalogs are synced from `accordbible/data_custom` only when `developer_data_token` passes `VerifyCustomAccess()`.
 
 ---
 
-## Adding a New Study Tool
+## 3. Pure-Go Exports (`internal/export/export.go`)
 
-1. **Backend**: Add the query function in `internal/db/` and expose an `*App` method in `app.go` (and optionally a `case` in `internal/api/query_engine.go`).
-2. **Frontend Component**: Create a Vue component under `frontend/src/components/tools/` (accepting the active tab prop and reacting to `store.currentBook/Chapter/Verse` when synced).
-3. **Register Tool**: Add the tool ID and label to `frontend/src/utils/toolMenu.ts` (`toolOptions`, `toolLabel`) and wire it in `App.vue` / `MultiTool.vue`.
-4. **Localization**: Add English, Traditional Chinese (`tc`), and Simplified Chinese (`sc`) strings to `internal/i18n/translations_data.json`.
+All document exports run in pure Go (no `pandoc` or LibreOffice required) and append the standard AccordBible watermark:
+
+- **`SaveTXT(path, content)`**: plain text UTF-8 file.
+- **`SaveDOCX(path, content)`**: builds a minimal OOXML `.docx` ZIP archive (`[Content_Types].xml`, `_rels/.rels`, `word/document.xml`) with bold headings and escaped XML text.
+- **`SaveXLSX(path, headers, rows, sheetName)`**: uses `github.com/xuri/excelize/v2` with bold headers, wrapped cells, and a frozen top row.
+
+In **AccordBible Web**, export RPCs (`ExportTXT`, `ExportMarkdown`, `ExportDOCX`, `ExportXLSX`, `ExportJourneyPNG`, `ExportTimeline`, `ExportWorkspaceFile`) write to a unique subdirectory under `webExportRoot`, return `/exports/<token>/<filename>` (auto-cleaned after **15 minutes**), and `frontend/src/bridge/wails.ts` automatically triggers a browser file download.
 
 ---
 
-## Dynamic Audio Catalogs & Custom Data (`internal/install/`)
+## 4. Major `App` RPC Method Groups (`app.go`)
 
-- **Public Audio Catalog (`audio_catalog.json`)**: Hosted at the root of `accordbible/data` (`audio` array of `{ label, module, repo, folder }`). `RefreshPublicAudioCatalog` fetches it at runtime and caches it at `data/.audio_catalog.json` (falling back to the built-in `audioCatalog` slice when offline), allowing new or updated public audio repositories without releasing a new app binary.
-- **Private `data_custom` & Custom Audio (`custom_catalog.json`)**: Hosted in `accordbible/data_custom` and accessed with an optional read-only GitHub Fine-grained PAT (`developer_data_token`, `Contents: Read-only`) scoped via `install.WithToken(ctx, token)`.
-  - `VerifyDeveloperDataToken` (`VerifyCustomAccess`) validates repository access with a 5-minute in-memory cache; cross-host redirects strip the `Authorization` header automatically.
-  - `syncCustomData` performs SHA-tracked incremental sync against `data_custom/.manifest.json` with a pre-download storage space check, and caches `custom_catalog.json` at `data_custom/.custom_catalog.json`.
-  - Downloaded private audio modules are placed under `data_custom/audio/bibles/<module>/<folder>` and merged into `ListBibleAudio`, `ResolveBibleAudioLabel`, `EstimateBibleAudio`, and `InstallBibleAudio` only when the token is verified.
+All exported methods on `*App` are callable via `POST /rpc/<MethodName>` with a JSON array body (`[arg0, arg1, ...]`) or `{"args": [...]}`:
 
-### Creating a Fine-Grained PAT for `data_custom` (Step-by-Step)
+| Area | Representative RPC Methods |
+| :--- | :--- |
+| **Config & Discovery** | `GetSettings`, `DefaultSettings`, `RescanResources`, `GetResources`, `GetTranslations`, `GetHighlightPalette`, `GetBooksData` |
+| **Deep Links** | `AcceptDeepLink`, `AcceptDeepLinkArgs`, `TakePendingDeepLink` |
+| **Bible & Interlinear** | `GetBibleChapterHTML`, `GetBibleChapterVerses`, `GetBibleBookList`, `GetBibleChapterList`, `GetBibleVerseList`, `CompareVerse`, `GetReverseInterlinear`, `GetLXXHebrewPairs`, `GetLXXMappedVerse`, `GetLXXVerseAlign`, `GetStudyArticle`, `HasStudyArticle`, `GetBibleWordNote`, `GetParsingDescription` |
+| **Search & Morphology** | `SearchBible`, `SearchBibleAll`, `GetMorphology`, `GetMorphologyBreakdown`, `GetTooltipData`, `ResolveReference`, `FindReferences` |
+| **Word Lookup & TTS** | `LookupEnglishWord`, `LookupChineseWord`, `LookupOriginalWord`, `WarmOriginalLookup`, `GetWordStudy`, `SpeakEnglish`, `SpeakChinese`, `SpeakOriginal` |
+| **Commentaries & Xrefs** | `CommentaryPassages`, `GetCommentary`, `GetCommentarySpan`, `GetXrefs`, `GetXrefsAll`, `GetCRBooks`, `GetTSKE`, `GetTreasury` |
+| **Lexicons & Collections** | `GetLexiconEntry`, `ListLexiconTopics`, `SearchLexiconTopics`, `GetCollectionList`, `ListCollectionTopics`, `GetCollectionVerses`, `GetCollectionVersesAll` |
+| **Dictionaries, Encyclopedias & EXLB** | `GetDictionaryEntry`, `SearchDictionary`, `ListDictionaryTitles`, `SearchDictionaryTitles`, `GetEncyclopediaEntry`, `SearchEncyclopedia`, `ListEncyclopediaTitles`, `SearchEncyclopediaTitles`, `GetEXLBEntry`, `SearchEXLB`, `ListEXLBTitles`, `SearchEXLBTitles`, `GetLocationPoints`, `GetLocationArticle` |
+| **Maps, People, Indexes & Plans** | `ListMapPlaces`, `SearchMapLocations`, `GetLocations`, `ListPeople`, `GetScopePeopleGraph`, `GetFamilyGraph`, `ListBibleNames`, `SearchBibleNames`, `GetBibleNames`, `GetPeopleRelationships`, `GetScopeVocabulary`, `GetScopeIndex`, `GetScopeIndexSection`, `GetIndexes`, `GetIndexSection`, `GetVerseIndexSection`, `GetChapterCollections`, `GetVerseCollections`, `GetBookAnalysis`, `GetChapterSummary`, `GetOutlineChapters`, `GetOutlineChapter`, `ListReferenceBooks`, `GetBookChapters`, `SearchBook`, `GetBookContent`, `GetChronology`, `GetTimelines`, `GetReadingPlan`, `GetReadingDay` |
+| **Audio, Podcasts & API** | `GetAudioFiles`, `GetPodcastFilesByBook`, `ExecuteAPIQuery` |
+| **Notes (browser-local on Web)** | `GetNote`, `SaveNote`, `GetChapterNotesVerses`, `HasBookNote`, `GetNotepad`, `SaveNotepad`, `ListTopicNotes`, `GetTopicNote`, `SaveTopicNote`, `DeleteTopicNote`, `LinkNoteHTML`, `SearchNotes`, `ListAllNotes`, `ExportNotesZip`, `ImportNotesArchive` |
+| **Exports & Utilities** | `GetChapterExport`, `ExportTXT`, `ExportMarkdown`, `ExportDOCX`, `ExportXLSX`, `ExportTimeline`, `EncodeQR`, `PrintHTML`, `CheckAppUpdate` |
+| **Agents & Workspace (token-gated)** | `GetMCPTools`, `StreamAIChat`, `CancelAIChat`, `GetWorkspaceBackends`, `GetAgentBackends`, `GetAgentCatalog`, `ClearAgentSession`, `RunAgentLookup`, `StreamWorkspacePrompt`, `ListWorkspaceFiles`, `ReadWorkspaceFile`, `ReadAgentFileLink`, `ResolveAgentLink`, `SaveWorkspaceFile`, `DeleteWorkspaceFile`, `RenameWorkspaceFile`, `RevealWorkspaceFile`, `ExportWorkspaceFile` |
 
-A single **Fine-grained Personal Access Token (PAT)** (recommended over Classic PAT) grants read-only access to both `accordbible/data_custom` and every private custom audio repository under the organization:
+> In AccordBible Web, `SaveSettings`/`ResetSettings` are handled in browser `localStorage`, note RPCs are intercepted by `frontend/src/bridge/notesIdb.ts` (`IndexedDB`), and `serverManagedMethods` (module install/delete, server token management, server-side Google Drive connect) return HTTP `403`.
 
-1. Sign in to GitHub with an account that is a member of the `accordbible` organization (with read access to the private repositories).
-2. Open **Settings → Developer settings → Personal access tokens → Fine-grained tokens** (`https://github.com/settings/personal-access-tokens/new`) and click **Generate new token**.
-3. Enter a **Token name** (e.g. `AccordBible data_custom read-only`) and choose an **Expiration**.
-4. Under **Resource owner**, select **`accordbible`** (the organization).
-5. Under **Repository access**, select **All repositories** (recommended so the same token covers `data_custom` and all separate private audio repos) — or choose **Only select repositories** and pick `data_custom` plus the audio repositories you need.
-6. Expand **Permissions → Repository permissions** and set:
-   - **Contents**: **Read-only**
-   - **Metadata**: **Read-only** *(auto-selected)*
-7. Click **Generate token** and copy the generated token (`github_pat_...`).
-8. In AccordBible, open **Settings → Data → Developer Data Token**, paste the token, and leave the field (or save settings). The app verifies access automatically; once verified, **Check for data updates** and **More Audio** will include `data_custom` and private audio repositories.
+---
 
-> [!NOTE]
-> Organization administrators must allow Fine-grained PATs under **Organization Settings → Personal access tokens → Settings**. Removing a member from the organization immediately revokes their token's access to future downloads.
+## 5. REST Query Engine (`internal/api/query_engine.go`)
+
+Both `GET /api/data?query=...` (JSON) and `GET /api?q=...` (plain text) execute `api.Engine.Execute(query, lang, customAuthorized)`. See [Deep Links & HTTP API](../integrations/deep_links_and_local_api.md) for the full keyword table and examples.
