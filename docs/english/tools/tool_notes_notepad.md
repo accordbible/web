@@ -1,6 +1,8 @@
 # Notes, Notepad & Google Drive Sync
 
-**AccordBible** takes a **local-first** approach to your personal study notes: every note is stored as a standard **Markdown (`.md`)** file on your device (`Documents/biblemate/notes/` on Android, or **On My iPhone / iPad → AccordBible → notes/** in the Apple **Files** app on iOS), with optional two-way Google Drive sync and `.zip` backup archives.
+**AccordBible** takes a **local-first** approach to your personal study notes: every note is stored as a standard **Markdown (`.md`)** file on your device (`Documents/biblemate/notes/` on Android, **On My iPhone / iPad → AccordBible → notes/** in the Apple **Files** app on iOS, or your browser's **`IndexedDB`** (`accordbible_notes_v1`) on **AccordBible Web**), with optional two-way Google Drive sync and `.zip` backup archives.
+
+> **Using AccordBible Web without Google Drive sync?** Notes are **still fully enabled** — they are saved locally in your browser (`IndexedDB`) even when Google Drive sync is not configured on the server. Because browser notes are tied to that device/browser/origin (and cleared if you clear site data), use **Export Notes Zip** / **Import Notes Archive** for manual backups or enable Google Drive sync for automatic cross-device sync.
 
 ---
 
@@ -20,6 +22,8 @@
 ---
 
 ## Google Drive Two-Way Sync
+
+> **AccordBible Web server operators:** For the web app, credentials are configured once on the server using a **Web application** client ID (`/auth/google/callback`). See the dedicated setup and troubleshooting guide: [Google Drive Notes Sync Setup & Troubleshooting (Web)](../integrations/google_drive_notes_sync.md).
 
 Optionally synchronize your notes across mobile and desktop devices using your own Google Drive OAuth credentials. Google requires an OAuth 2.0 **Client ID** and **Client Secret** so AccordBible can sign in to your Google account and store notes privately in your Google Drive app folder (`drive.appdata`).
 

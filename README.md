@@ -207,8 +207,10 @@ When at least one access token is configured on the server, access is enforced p
 ### Google Drive Cloud Notes Sync Setup
 
 - Configure `google_client_id`, `google_client_secret`, and `google_redirect_uri` on the server (visitors never enter OAuth client credentials).
-- In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID (Web application) → Authorized redirect URIs**, register the exact `google_redirect_uri` (both `/auth/google/callback` and `/auth` are handled by the server, e.g. `https://your-domain/auth/google/callback` or `http://localhost:33377/auth/google/callback`).
+- In **Google Cloud Console → Google Auth Platform → Clients → OAuth client ID (Web application) → Authorized redirect URIs**, register the exact `google_redirect_uri` (both `/auth/google/callback` and `/auth` are handled by the server, e.g. `https://your-domain/auth/google/callback` or `http://localhost:33377/auth/google/callback`).
+- Verify what your server sends via `GET /auth/google/status` (returns `configured`, `connected`, and the exact `redirect_uri`).
 - Visitors click **Connect Google Drive** in Settings or the Notes panel to sync their browser `IndexedDB` notes directly with their own Google Drive `appDataFolder` via an AES-256-GCM encrypted `HttpOnly` cookie.
+- For full step-by-step setup (new credentials, exact Google Cloud Console links, reverse-proxy config) and troubleshooting blocked auth URLs or existing keys (`redirect_uri_mismatch`, `access_denied`, `invalid_client`, `Invalid OAuth state`, 7-day Testing expiry), see [docs/english/integrations/google_drive_notes_sync.md](docs/english/integrations/google_drive_notes_sync.md).
 
 ### Docker
 
