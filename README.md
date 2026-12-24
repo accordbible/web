@@ -6,14 +6,14 @@ Built on the same pure-Go SQLite engine and responsive Vue 3 + Quasar interface 
 
 ---
 
-## Download Latest Release (`v2026.12.24`)
+## Download Latest Release (`v2026.12.24.1`)
 
-Pre-built standalone binaries are published on [GitHub Releases (Latest — `v2026.12.24`)](https://github.com/accordbible/web/releases/latest) ([release notes](https://github.com/accordbible/web/releases/tag/v2026.12.24)). Every link below always points to the latest release:
+Pre-built standalone binaries are published on [GitHub Releases (Latest — `v2026.12.24.1`)](https://github.com/accordbible/web/releases/latest) ([release notes](https://github.com/accordbible/web/releases/tag/v2026.12.24.1)). Every link below always points to the latest release:
 
-**What's new in `v2026.12.24`:**
-- Full cross-platform Google Drive notes sync parity with Desktop & Mobile (canonical `.json` Drive format, 3-way SHA-256 hash diff with bidirectional deletes & `conflicts/` copies, automatic sync on load/save/interval/focus, and client-side `.zip` export/import).
-- 3-tier Web TTS routing (`localhost` → `wav`/`native`/`web`; LAN `192.x.x.x` → `wav`/`web`; public hosts → Browser Web Speech API only).
-- Remote Agent client & AI workspace improvements, refined Web Share controls, and comprehensive user & developer documentation in `docs/english/`.
+**What's new in `v2026.12.24.1`:**
+- AccordBible Agents workspace & `AiChatView` UI improvements, workspace file tree, and AI retriever updates.
+- Expanded multi-language AccordBible Agents documentation (English, 繁體中文, 简体中文).
+- Includes all `v2026.12.24` features: full cross-platform Google Drive notes sync parity (canonical `.json` Drive format, 3-way hash diff with bidirectional deletes & `conflicts/` copies, auto-sync, client-side `.zip` export/import) and 3-tier Web TTS routing (`localhost` / `192.x.x.x` / public).
 
 | Platform | Architecture | Direct Download (Always Latest) |
 | :--- | :--- | :--- |

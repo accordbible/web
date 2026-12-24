@@ -66,22 +66,6 @@
         <q-btn flat dense round icon="share" size="sm" @click="shareChat">
           <q-tooltip>{{ store.t('Share') }}</q-tooltip>
         </q-btn>
-        <q-btn flat dense round icon="more_vert" size="sm" :aria-label="store.t('More')" :disable="streaming">
-          <q-tooltip>{{ store.t('More') }}</q-tooltip>
-          <q-menu auto-close>
-            <q-list dense style="min-width: 180px">
-              <q-item
-                v-for="item in lookups"
-                :key="item.label"
-                clickable
-                :disable="streaming"
-                @click="tapLookup(item)"
-              >
-                <q-item-section>{{ item.label }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
-        </q-btn>
       </div>
       <div v-if="showOptions" class="row items-center no-wrap q-gutter-xs q-mt-xs">
         <q-select
@@ -394,9 +378,11 @@
         dense
         color="secondary"
         text-color="white"
+        style="max-width: 100%"
         @remove="quotes.splice(i, 1)"
       >
-        {{ q.label }}
+        <span class="ellipsis">{{ q.label }}</span>
+        <q-tooltip>{{ q.text }}</q-tooltip>
       </q-chip>
     </div>
     <div class="row items-center q-gutter-xs q-px-sm q-pt-xs" style="flex-wrap: wrap">
@@ -405,6 +391,22 @@
       </q-btn>
       <q-btn flat dense round icon="menu_book" :aria-label="store.t('Quote this verse')" :disable="streaming" @click="quoteVerse">
         <q-tooltip>{{ store.t('Quote this verse') }}</q-tooltip>
+      </q-btn>
+      <q-btn flat dense round icon="bolt" :aria-label="store.t('Presets')" :disable="streaming">
+        <q-tooltip>{{ store.t('Presets') }}</q-tooltip>
+        <q-menu auto-close>
+          <q-list dense style="min-width: 180px">
+            <q-item
+              v-for="item in lookups"
+              :key="item.label"
+              clickable
+              :disable="streaming"
+              @click="tapLookup(item)"
+            >
+              <q-item-section>{{ item.label }}</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
       </q-btn>
       <q-btn flat dense round icon="auto_awesome" :aria-label="store.t('Suggestion')" :disable="streaming">
         <q-tooltip>{{ store.t('Suggestion') }}</q-tooltip>
@@ -480,7 +482,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { marked } from 'marked'
 import { callGo, onGoEvent } from '../../bridge/wails'
-import { selectedText } from '../../composables/useBibleEvents'
+import { selectionForSearchWithArea } from '../../composables/useBibleEvents'
 import { TabItem, useAppStore } from '../../stores/appStore'
 import { shareActiveArea } from '../../utils/print'
 import AgentFileTreeNode from './AgentFileTreeNode.vue'
@@ -767,16 +769,15 @@ const lookups = computed(() => {
   const commentary = fav && !fav.includes(' ') ? `${fav} ${ref}` : ref
   return [
     { label: store.t('Bible'), command: `/bible ${bible} ${ref}`, send: true },
+    { label: store.t('Book Analysis'), command: `/analysis ${book}`, send: true },
+    { label: store.t('Chapter Summary'), command: `/summary ${book} ${bcv.c}`, send: true },
     { label: store.t('Commentary'), command: `/commentary ${commentary}`, send: true },
     { label: store.t('Cross-references'), command: `/xrefs ${bible} ${ref}`, send: true },
     { label: store.t('Morphology'), command: `/morphology ${ref}`, send: true },
     { label: store.t('Interlinear'), command: `/interlinear ${ref}`, send: true },
     { label: store.t('Hebrew/Greek'), command: `/original ${ref}`, send: true },
-    { label: store.t('Summary'), command: `/summary ${book} ${bcv.c}`, send: true },
-    { label: store.t('Book Analysis'), command: `/analysis ${book}`, send: true },
-    { label: store.t('Lexicons'), command: '/lexicon ', send: false },
-    { label: store.t('Search'), command: `/search ${bible} `, send: false },
-    { label: store.t('Testimony'), command: '/testimony', send: true },
+    { label: store.t('Testimony'), command: `/testimony ${ref}`, send: true },
+    { label: store.t('Application'), command: `/application ${ref}`, send: true },
   ]
 })
 
@@ -802,15 +803,22 @@ function addQuote(label: string, text: string) {
   quotes.value.push({ label, text: body })
 }
 
+function quotePreview(text: string, max = 28) {
+  const oneLine = text.replace(/\s+/g, ' ').trim()
+  return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine
+}
+
 function quoteHighlight() {
-  const text = selectedText()
+  const picked = selectionForSearchWithArea()
+  const live = (window.getSelection()?.toString() || '').trim()
+  const text = (picked.text || live).trim()
   if (!text) {
     $q.notify({ message: store.t('Highlight some text first, then quote it here.'), type: 'warning' })
     return
   }
-  const bcv = store.currentBCV
+  const bcv = picked.bcv || store.currentBCV
   const ref = `${store.bookName(bcv.b, true)} ${bcv.c}:${bcv.v}`
-  addQuote(`${store.t('Quote highlight')} · ${ref}`, text)
+  addQuote(`"${quotePreview(text)}" · ${ref}`, text)
 }
 
 async function fetchActiveVerseQuote(): Promise<{ label: string; text: string }> {

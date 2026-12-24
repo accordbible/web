@@ -36,13 +36,95 @@ Use **Settings → Bring Your Own Agents** to connect your browser **directly** 
 
 ---
 
-## Using the AccordBible Agents Tab
+## Complete Agents UI Guide
 
-- **Backend, Persona & Skill**: Pick your AI CLI from the top-left selector and click **Tune (`tune`)** to choose a Persona and Skill.
-- **Quick Lookups (`⋮ More` Menu & `/` Commands)**: Click the top-right **⋮ (More)** button—or type `/` in the input box—for instant Bible lookups (`/bible`, `/commentary`, `/xrefs`, `/lexicon`, `/morphology`, `/interlinear`, `/original`, `/search`, `/summary`, `/analysis`, `/testimony`) and skills such as `/update-agents`.
-- **Quote & Suggestions**: Use the compact icon buttons above the prompt box to **Quote highlight** (`format_quote`), **Quote this verse** (`menu_book`), or open **Suggestion** (`auto_awesome`) presets, plus toggle **Auto-scroll**.
-- **Saved Studies (`folder`)**: Browse, filter, create, edit, rename, delete, and export workspace files (`studies/`, `preferences/`, `images/`, `export/`, `bibles/`, `notes/`), with folders and items sorted by most recently modified.
-- **Smart Links**: Clicking Bible references opens them in the Bible pane; clicking generated `.md` studies or images opens them directly in the workspace reader.
+### Top Toolbar Controls
+
+| Control | Icon | Action |
+|---|---|---|
+| **Backend selector** | Dropdown | Switch between `agy`, `claude`, `grok`, and `codex` (auto-filtered by token tier or remote server availability). |
+| **Persona & Skill** | `tune` | Expand/collapse searchable **Persona** and **Skill** dropdowns loaded from the active CLI's workspace folder. |
+| **Saved studies** | `folder` | Open the workspace file browser drawer (`studies/`, `preferences/`, `notes/`, `images/`, `export/`, `bibles/`). |
+| **History** | `history` | Browse, resume, or delete saved conversations (each shows backend and timestamp). |
+| **New conversation** | `add_comment` | Clear the active CLI session and start a fresh conversation. |
+| **Clear** | `delete_sweep` | Clear the current conversation view. |
+| **Export DOCX** | `download` | Export the current conversation to a `.docx` file. |
+| **Share** | `share` | Share the conversation text via browser share/clipboard. |
+
+---
+
+### Input Toolbar Controls (Above the Prompt Box)
+
+All compact action buttons sit in a single row directly above the prompt input:
+
+1. **Quote highlight (`format_quote`)** — Quotes the **exact words you highlighted** (from the Bible pane, a study tool, or an Agent reply) along with the **exact verse reference** where the selection lives (not just the top scrolled verse).
+   - Appears as a removable chip showing a preview of the quoted words and reference (e.g., `"lived with Laban" · Genesis 32:4`). Hover to preview the full quoted text.
+   - Tip: You can also use **Quote in Agents** from the floating selection action bar, a verse context menu, or a search result.
+2. **Quote this verse (`menu_book`)** — Fetches and attaches the **full text of the currently active Bible verse** (with version + reference label, e.g., `NET John 3:16`).
+3. **Presets (`bolt`)** — Opens a one-tap menu of 10 contextual commands for the currently open book, chapter, and verse (in this exact order):
+
+   | Menu Item | Sent Command | Execution Mode |
+   |---|---|---|
+   | **Bible** | `/bible <active_version> <ref>` | Instant lookup *(uses the active Bible pane's version, overriding `preferences/bible.md`)* |
+   | **Book Analysis** | `/analysis <book>` | Instant baseline DB lookup |
+   | **Chapter Summary** | `/summary <book> <chapter>` | Instant baseline DB lookup |
+   | **Commentary** | `/commentary <fav_commentary> <ref>` | Instant DB lookup |
+   | **Cross-references** | `/xrefs <active_version> <ref>` | Instant DB lookup |
+   | **Morphology** | `/morphology <ref>` | Instant DB lookup |
+   | **Interlinear** | `/interlinear <ref>` | Instant DB lookup |
+   | **Hebrew/Greek** | `/original <ref>` | Instant DB lookup |
+   | **Testimony** | `/testimony <ref>` | **Full AI CLI skill** (local DB + web search + Bible lookup + saves to `studies/`) |
+   | **Application** | `/application <ref>` | **Full AI CLI skill** |
+
+4. **Suggestion (`auto_awesome`)** — Opens ready-made AI study prompt presets. Selecting one automatically attaches the active verse (if no quote chip is present yet) and fills the prompt box so you can review, edit, and send:
+   - **Full Analysis** — Exegesis covering historical context, structure, key themes, and theological significance.
+   - **Structural Outline** — Sermon/teaching outline with main idea, 3–4 points with supporting verses, and application.
+   - **Word Study** — Key Hebrew/Greek terms, lexical nuances, and cross-Scripture usage.
+   - **Cross-references** — Synthesis of major OT/NT cross-references illuminating the passage.
+   - **Practical Living** — Concise devotional reflection with takeaways, reflection questions, and prayer focus.
+5. **Auto-scroll toggle** — Automatically scrolls to the bottom as the AI streams its reply (saved in `settings.auto_scroll`).
+
+---
+
+## Slash Commands (`/`), Direct Lookups & Bible Version Selection
+
+Type `/` in the prompt box to open a scrollable autocomplete menu of every lookup, skill, and command file in the active CLI's folder (`Arrow Up` / `Arrow Down` to navigate, `Tab` or `Enter` to insert).
+
+### Specifying Bible Versions in `/bible`
+Put one or more installed Bible version abbreviations **right after `/bible` and before the reference** (case-insensitive, separated by spaces, commas, or semicolons):
+- **Single version**: `/bible KJV John 3:16` or `/bible CUV John 3:16-18`
+- **Multiple versions (comparison)**: `/bible KJV NET CUV John 3:16` or `/bible BSB, ESV Romans 8:1-4`
+- **Default version**: `/bible John 3:16` uses `preferences/bible.md` (default `NET`).
+- Any `.bible` file inside `~/accordbible/data/bibles/` or `~/accordbible/data_custom/bibles/` is recognized automatically by its filename stem.
+- Tapping **Presets (`bolt`) → Bible** automatically passes the **active Bible pane's version**.
+
+### Instant Direct Lookups vs. Full AI Agent Skills
+- **Direct DB Lookups** (no AI model invoked): `/bible`, `/commentary`, `/xrefs`, `/lexicon`, `/morphology`, `/interlinear`, `/original`, `/search`, `/summary` (`/chapter-summary`), `/analysis` (`/book-analysis`). Executed directly via `internal/ai/retriever.go` on the web server (or `POST /api/workspaces/:ws/lookup` in Bring Your Own Agents mode).
+- **Full AI CLI Skills**: `/testimony`, `/application`, `/update-agents`, sermon/devotion workflows, and any freeform question always run through the active AI CLI so it executes the full `SKILL.md` workflow.
+
+---
+
+## Live Execution Panels, Links & Saved Studies (`folder`)
+
+- Three collapsible live panels stream progress while running: **Thinking Monologue**, **Tool Execution**, and **System Log**.
+- **Smart Links**: Clicking Bible references opens them in the Bible pane; clicking generated `.md` studies or images (even when the link text mentions a verse) opens them directly in the workspace reader.
+- **Saved studies**: Browse, filter (`Filter files…`), create, edit, rename, delete, and export workspace files (`studies/`, `preferences/`, `images/`, `export/`, `bibles/`, `notes/`), with folders and items sorted by most recently modified. Developer and custom workspaces remain strictly isolated (`agentic-workspace/` vs. `agentic-workspace-custom/`).
+- **Updating Skills (`/update-agents`)**: Refreshes agent skills from `accordbible-agentic-workspace.zip` while preserving user files; when run from `agentic-workspace`, it also updates a sibling `agentic-workspace-custom` directory if present.
+
+---
+
+## Keyboard Shortcuts & Developer Reference
+
+- `Ctrl + S` / `Cmd + S`: Save open note in edit mode, or send prompt in chat
+- `Ctrl + Enter` / `Cmd + Enter`: Send prompt
+
+| Aspect | Implementation |
+|---|---|
+| **UI Components** | [AiChatView.vue](../../../frontend/src/components/ai/AiChatView.vue), [AgentFileTreeNode.vue](../../../frontend/src/components/ai/AgentFileTreeNode.vue), [SettingsDialog.vue](../../../frontend/src/components/common/SettingsDialog.vue) |
+| **Selection Helper** | `selectionForSearchWithArea()` in `frontend/src/composables/useBibleEvents.ts` (returns `{ text, area, bcv }` for `quoteHighlight()`) |
+| **Direct Lookup Router** | `internal/ai/retriever.go` (`localRetrievers` — excludes `/testimony`, `/application`, and non-lookup skills) |
+| **Browser-Direct Remote Client** | `frontend/src/bridge/remoteAgentClient.ts` + `frontend/src/bridge/wails.ts` (`POST /api/workspaces/:ws/lookup`, `/chat/stream`, `/events` WebSocket) |
+| **Workspace Isolation** | `web_server.go` (`workspaceForAccess`) + `workspace_files.go` (`workspaceSharesNotesDir()` guards `onNotesDiskChange()`) |
 
 ---
 

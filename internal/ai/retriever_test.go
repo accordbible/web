@@ -23,9 +23,8 @@ func TestParseDirectCommand(t *testing.T) {
 	if !ok || spec.script != "chapter-summary/chapter_summary_retriever.py" {
 		t.Fatalf("summary spec=%+v", spec)
 	}
-	spec, args, ok = ParseDirectCommand("/testimony")
-	if !ok || spec.script != "testimony/testimony_retriever.py" || len(args) != 0 {
-		t.Fatalf("testimony spec=%+v args=%v", spec, args)
+	if _, _, ok := ParseDirectCommand("/testimony John 3:16"); ok {
+		t.Fatal("/testimony should be forwarded to the AI CLI skill rather than intercepted")
 	}
 }
 
@@ -49,22 +48,14 @@ func TestBibleRetrieverJohn(t *testing.T) {
 	}
 }
 
-func TestTestimonyListsLocalStories(t *testing.T) {
+func TestTestimonyForwardsToCLI(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := filepath.Join(home, "biblemate")
-	script := filepath.Join(workspace, ".agents", "skills", "testimony", "testimony_retriever.py")
-	if _, err := os.Stat(script); err != nil {
-		t.Skip("workspace retriever not installed")
-	}
-	text, direct, err := NewClient().RunLocalRetriever(context.Background(), workspace, "/testimony")
-	if err != nil || !direct || !strings.Contains(text, "Available Historical Testimonies") {
-		sample := text
-		if len(sample) > 400 {
-			sample = sample[:400]
-		}
-		t.Fatalf("direct=%v err=%v text=%s", direct, err, sample)
+	workspace := filepath.Join(home, "accordbible", "agentic-workspace")
+	_, direct, err := NewClient().RunLocalRetriever(context.Background(), workspace, "/testimony John 3:16")
+	if err != nil || direct {
+		t.Fatalf("expected /testimony to forward to CLI (direct=false), got direct=%v err=%v", direct, err)
 	}
 }

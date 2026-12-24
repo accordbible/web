@@ -39,7 +39,6 @@ var localRetrievers = []retrieverSpec{
 	{command: "chapter-summary", script: "chapter-summary/chapter_summary_retriever.py"},
 	{command: "analysis", script: "book-analysis/book_analysis_retriever.py"},
 	{command: "book-analysis", script: "book-analysis/book_analysis_retriever.py"},
-	{command: "testimony", script: "testimony/testimony_retriever.py"},
 }
 
 // ParseDirectCommand recognizes a workspace lookup such as "/bible NET John 3:16".
