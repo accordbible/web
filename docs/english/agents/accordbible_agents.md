@@ -86,25 +86,28 @@ If the command is not one of the direct retrievers above, `AgentLookup.Direct` i
 `workspace_files.go` powers the **Saved studies** drawer in `AiChatView.vue` and resolves clickable links inside agent replies.
 
 ### Visible Folders & File Types
-`listWorkspaceTree()` scans six top-level folders under `data_root`:
+`listWorkspaceTree()` scans the active workspace (`~/accordbible/agentic-workspace` for developer access, `~/accordbible/agentic-workspace-custom` for custom access) and orders folders by their most recently modified visible item (with empty folders sorted alphabetically underneath, and items inside each folder newest-first):
 
 | Folder | Visible Extensions | Editable / Deletable / Renamable |
 | :--- | :--- | :--- |
-| `biblemate/` | `.md` (sorted newest-first) | Yes (except `README.md`) |
+| `studies/` | `.md` (sorted newest-first) | Yes (except `README.md`) |
+| `preferences/` | `.md` (`bible.md`, `commentary.md`, `lexicon.md`) | Editable in-app (protected from delete/rename) |
 | `bibles/` | `.md` | Yes (except `README.md`) |
 | `export/` | `.md`, `.docx` | `.md` editable; `.md`/`.docx` manageable (except `README.md`) |
-| `images/` | `.png`, `.jpg`, `.jpeg`, `.md` | `.md` editable; files manageable (except `images/timelines/**` & `README.md`) |
+| `images/` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.md` | `.md` editable; files manageable (except `images/timelines/**` & `README.md`) |
 | `notes/` | `.md` | Yes (changes trigger `onNotesDiskChange()`) |
 | `docs/` | `.md` | Read-only |
 
+- The **Saved studies** drawer (`AgentFileTreeNode.vue`) renders folder/file icons, a live **Filter files…** search input, and full-row click to expand/collapse folders or open files.
 - Files larger than **12 MiB** cannot be opened inline in the workspace reader.
 - `ExportWorkspaceFile(rel)` copies a file into a short-lived temp directory under `/exports/<token>/<filename>` (auto-deleted after 15 minutes) and emits `export-ready` so the browser triggers a download.
-- `ResolveAgentLink(href, label)` handles three link kinds:
-  1. `bible` — parses `bible://BOOK.CH.VS` URIs or human-readable scripture references using `internal/parser.VerseParser`.
-  2. `url` — external `http://`, `https://`, `mailto:`, or protocol-relative links.
-  3. `file` — workspace-relative paths, `file://` URLs, `~/...` paths, or absolute paths for `.md`, `.png`, `.jpg`, `.jpeg`, and `.docx`.
+- `ResolveAgentLink(href, label)` handles three link kinds (prioritizing explicit file links over verse references in display labels):
+  1. `file` — workspace-relative paths, `file://` URLs, `~/...` paths, leading-slash workspace paths, and bare filenames for `.md`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and `.docx`.
+  2. `bible` — parses `bible://BOOK.CH.VS` URIs or human-readable scripture references using `internal/parser.VerseParser`.
+  3. `url` — external `http://`, `https://`, `mailto:`, or protocol-relative links.
+- Run `/update-agents` in any CLI backend to refresh agent skills in the active workspace from `accordbible-agentic-workspace.zip` without overwriting user studies, notes, images, exports, or bibles.
 
-All relative workspace paths are strictly sandboxed to `data_root` against path traversal (`..`).
+All relative workspace paths are strictly sandboxed to the caller's active workspace (`agentic-workspace` or `agentic-workspace-custom`) against path traversal (`..`).
 
 ---
 
@@ -153,9 +156,10 @@ The following 17 RPC methods require agent authorization (or Local Open Mode) an
 - `SaveWorkspaceFile`, `DeleteWorkspaceFile`, `RenameWorkspaceFile`, `RevealWorkspaceFile`, `ExportWorkspaceFile`
 
 ### Browser-Direct "Bring Your Own Agents" Bypass
-If a visitor configures their own `remote_agent_url` (and optional `remote_agent_token`) in browser settings:
-- `frontend/src/bridge/wails.ts` routes all `AGENT_RPC_METHODS` and the `/events` WebSocket **directly from the browser** to the user's Remote Agent Server.
-- The public web server strips `remote_agent_url` and `remote_agent_token` in `parseRequestSettings()` to prevent SSRF.
+If a visitor configures their own `remote_agent_url` (and optional `remote_agent_token` / `remote_agent_workspace`) in browser settings:
+- `frontend/src/bridge/wails.ts` + `frontend/src/bridge/remoteAgentClient.ts` route all `AGENT_RPC_METHODS` (including `RunAgentLookup` → `POST /api/workspaces/:ws/lookup` with automatic CLI fallthrough) and the `/events` WebSocket **directly from the browser** to the user's Remote Agent Server (`accordbible/agents` or `remote-agent-server-client-app`).
+- Clearing `remote_agent_url` and saving resets remote connection state and seamlessly switches back to the built-in web server agents.
+- The public web server strips `remote_agent_url`, `remote_agent_token`, and `remote_agent_workspace` in `parseRequestSettings()` to prevent SSRF.
 
 ---
 

@@ -360,15 +360,66 @@ func NewManager() *Manager {
 	return NewManagerWithBaseDir(userDir)
 }
 
+func migrateLegacyNotesDir(legacyDir, targetDir string) {
+	info, err := os.Stat(legacyDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	if filepath.Clean(legacyDir) == filepath.Clean(targetDir) {
+		return
+	}
+	_ = os.MkdirAll(targetDir, 0755)
+	var dirs []string
+	_ = filepath.Walk(legacyDir, func(src string, fi os.FileInfo, werr error) error {
+		if werr != nil {
+			return nil
+		}
+		if src == legacyDir {
+			return nil
+		}
+		rel, rerr := filepath.Rel(legacyDir, src)
+		if rerr != nil {
+			return nil
+		}
+		dst := filepath.Join(targetDir, rel)
+		if fi.IsDir() {
+			_ = os.MkdirAll(dst, 0755)
+			dirs = append(dirs, src)
+			return nil
+		}
+		if base := filepath.Base(src); base == ".DS_Store" || base == ".gitkeep" {
+			_ = os.Remove(src)
+			return nil
+		}
+		if _, serr := os.Stat(dst); serr == nil {
+			return nil
+		}
+		_ = os.MkdirAll(filepath.Dir(dst), 0755)
+		if err := os.Rename(src, dst); err != nil {
+			if data, rerr := os.ReadFile(src); rerr == nil {
+				if werr := os.WriteFile(dst, data, fi.Mode().Perm()); werr == nil {
+					_ = os.Remove(src)
+				}
+			}
+		}
+		return nil
+	})
+	for i := len(dirs) - 1; i >= 0; i-- {
+		_ = os.Remove(dirs[i])
+	}
+	_ = os.Remove(legacyDir)
+}
+
 func NewManagerWithBaseDir(userDir string) *Manager {
 	dataDir := filepath.Join(userDir, "data")
 	customDir := filepath.Join(userDir, "data_custom")
-	notesDir := filepath.Join(userDir, "notes")
+	notesDir := filepath.Join(userDir, "agentic-workspace", "notes")
 	_ = os.MkdirAll(userDir, 0755)
 	_ = os.MkdirAll(filepath.Join(dataDir, "bibles"), 0755)
 	_ = os.MkdirAll(filepath.Join(dataDir, "audio", "bibles"), 0755)
 	_ = os.MkdirAll(customDir, 0755)
 	_ = os.MkdirAll(notesDir, 0755)
+	migrateLegacyNotesDir(filepath.Join(userDir, "notes"), notesDir)
 
 	m := &Manager{
 		UserDir:            userDir,

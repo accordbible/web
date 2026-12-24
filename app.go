@@ -2269,7 +2269,10 @@ func (a *App) ExportMarkdown(defaultName, content string) (string, error) {
 	} else if !strings.HasSuffix(strings.ToLower(defaultName), ".md") {
 		defaultName += ".md"
 	}
-	notesDir := filepath.Join(a.cfg.UserDir, "notes")
+	notesDir := a.cfg.NotesDir
+	if strings.TrimSpace(notesDir) == "" {
+		notesDir = filepath.Join(a.cfg.UserDir, "agentic-workspace", "notes")
+	}
 	if isTopic {
 		notesDir = filepath.Join(notesDir, "topics")
 	}
@@ -2410,7 +2413,9 @@ func (a *App) StreamWorkspacePrompt(streamID, backend, prompt, persona, skill st
 			"content": content,
 		})
 	})
-	a.onNotesDiskChange()
+	if a.workspaceSharesNotesDir() {
+		a.onNotesDiskChange()
+	}
 	errStr := ""
 	if err != nil && !errors.Is(err, context.Canceled) {
 		errStr = err.Error()

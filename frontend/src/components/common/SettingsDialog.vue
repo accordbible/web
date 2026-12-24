@@ -791,6 +791,26 @@ const remoteCheckLoading = ref(false)
 const remoteCheckStatus = ref('')
 const remoteCheckOk = ref(false)
 
+function resetRemoteCheckState() {
+  remoteWorkspaces.value = []
+  remoteCheckStatus.value = ''
+  remoteCheckOk.value = false
+}
+
+watch(
+  () => store.settings.remote_agent_url,
+  (next, prev) => {
+    const cleanNext = String(next || '').trim()
+    const cleanPrev = String(prev || '').trim()
+    if (cleanNext !== cleanPrev) {
+      resetRemoteCheckState()
+      if (!cleanNext) {
+        store.settings.remote_agent_workspace = ''
+      }
+    }
+  },
+)
+
 async function testRemoteServer() {
   const url = String(store.settings.remote_agent_url || '').trim()
   const token = String(store.settings.remote_agent_token || '').trim()
@@ -832,7 +852,11 @@ async function importPairingUri() {
   await testRemoteServer()
 }
 
-const agentsDocsURL = computed(() => 'https://github.com/accordbible/agents')
+const agentsDocsURL = computed(() => {
+  if (store.settings.ui_language === 'tc') return 'https://github.com/accordbible/web/blob/main/docs/traditional_chinese/agents/README.md'
+  if (store.settings.ui_language === 'sc') return 'https://github.com/accordbible/web/blob/main/docs/simplified_chinese/agents/README.md'
+  return 'https://github.com/accordbible/web/blob/main/docs/english/agents/README.md'
+})
 const notesDocsURL = computed(() => {
   if (store.settings.ui_language === 'tc') return 'https://github.com/accordbible/mobile/blob/main/docs/traditional_chinese/tools/tool_notes_notepad.md'
   if (store.settings.ui_language === 'sc') return 'https://github.com/accordbible/mobile/blob/main/docs/simplified_chinese/tools/tool_notes_notepad.md'
@@ -1138,6 +1162,9 @@ watch(
   (open) => {
     if (open) {
       snapshot = JSON.parse(JSON.stringify(store.settings))
+      if (!String(store.settings.remote_agent_url || '').trim()) {
+        resetRemoteCheckState()
+      }
       void refreshDriveStatus()
     }
   },
@@ -1181,6 +1208,10 @@ async function saveAndClose() {
     store.settings.remote_agent_url = String(store.settings.remote_agent_url || '').trim()
     store.settings.remote_agent_token = String(store.settings.remote_agent_token || '').trim()
     store.settings.remote_agent_workspace = String(store.settings.remote_agent_workspace || '').trim()
+    if (!store.settings.remote_agent_url) {
+      store.settings.remote_agent_workspace = ''
+      resetRemoteCheckState()
+    }
     store.settings.google_client_id = String(store.settings.google_client_id || '').trim()
     store.settings.google_client_secret = String(store.settings.google_client_secret || '').trim()
     store.settings.lxx_pair_min_conf = clampLxxConf(store.settings.lxx_pair_min_conf)

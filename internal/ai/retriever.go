@@ -94,6 +94,9 @@ func runRetriever(ctx context.Context, workspace string, spec retrieverSpec, arg
 	cmd := exec.CommandContext(ctx, python, cmdArgs...)
 	cmd.Dir = workspace
 	cmd.Env = agentCommandEnv()
+	if strings.TrimSpace(os.Getenv("ACCORDBIBLE_HOME")) == "" {
+		cmd.Env = append(cmd.Env, "ACCORDBIBLE_HOME="+filepath.Dir(workspace))
+	}
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

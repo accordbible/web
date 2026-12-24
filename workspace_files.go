@@ -19,10 +19,11 @@ import (
 
 // WorkspaceNode is one file or folder in the agent study tree.
 type WorkspaceNode struct {
-	ID       string          `json:"id"`
-	Label    string          `json:"label"`
-	Dir      bool            `json:"dir,omitempty"`
-	Children []WorkspaceNode `json:"children,omitempty"`
+	ID         string          `json:"id"`
+	Label      string          `json:"label"`
+	Dir        bool            `json:"dir,omitempty"`
+	Children   []WorkspaceNode `json:"children,omitempty"`
+	latestNano int64
 }
 
 // WorkspaceDoc is a file opened from that tree or from a link in an Agents reply.
@@ -105,9 +106,13 @@ func isNotesWorkspacePath(rel string) bool {
 	return clean == "notes" || strings.HasPrefix(clean, "notes/")
 }
 
+func (a *App) workspaceSharesNotesDir() bool {
+	return filepath.Clean(filepath.Join(a.workspaceDir(), "notes")) == filepath.Clean(a.cfg.NotesDir)
+}
+
 func (a *App) SaveWorkspaceFile(rel, content string) error {
 	err := saveWorkspaceMarkdown(a.workspaceDir(), rel, content)
-	if err == nil && isNotesWorkspacePath(rel) {
+	if err == nil && isNotesWorkspacePath(rel) && a.workspaceSharesNotesDir() {
 		a.onNotesDiskChange()
 	}
 	return err
@@ -115,7 +120,7 @@ func (a *App) SaveWorkspaceFile(rel, content string) error {
 
 func (a *App) DeleteWorkspaceFile(rel string) error {
 	err := deleteWorkspaceFile(a.workspaceDir(), rel)
-	if err == nil && isNotesWorkspacePath(rel) {
+	if err == nil && isNotesWorkspacePath(rel) && a.workspaceSharesNotesDir() {
 		a.onNotesDiskChange()
 	}
 	return err
@@ -123,7 +128,7 @@ func (a *App) DeleteWorkspaceFile(rel string) error {
 
 func (a *App) RenameWorkspaceFile(oldRel, newRel string) (string, error) {
 	next, err := renameWorkspaceFile(a.workspaceDir(), oldRel, newRel)
-	if err == nil && (isNotesWorkspacePath(oldRel) || isNotesWorkspacePath(next)) {
+	if err == nil && (isNotesWorkspacePath(oldRel) || isNotesWorkspacePath(next)) && a.workspaceSharesNotesDir() {
 		a.onNotesDiskChange()
 	}
 	return next, err
@@ -172,7 +177,7 @@ func (a *App) ExportWorkspaceFile(rel string) (string, error) {
 
 func listWorkspaceTree(root string) []WorkspaceNode {
 	var nodes []WorkspaceNode
-	for _, folder := range []string{"studies", "biblemate", "bibles", "images", "export", "docs", "notes"} {
+	for _, folder := range []string{"studies", "preferences", "biblemate", "bibles", "images", "export", "docs", "notes"} {
 		full := filepath.Join(root, folder)
 		info, err := os.Stat(full)
 		if err != nil || !info.IsDir() {
@@ -182,6 +187,7 @@ func listWorkspaceTree(root string) []WorkspaceNode {
 			nodes = append(nodes, node)
 		}
 	}
+	sortWorkspaceNodesByMtime(nodes)
 	return nodes
 }
 
@@ -198,22 +204,36 @@ func workspaceNode(root, rel string) (WorkspaceNode, bool) {
 			return WorkspaceNode{}, false
 		}
 		var children []WorkspaceNode
+		var maxChildNano int64
 		for _, entry := range entries {
 			if strings.HasPrefix(entry.Name(), ".") {
 				continue
 			}
 			childRel := filepath.ToSlash(filepath.Join(rel, entry.Name()))
 			if child, ok := workspaceNode(root, childRel); ok {
+				if child.latestNano > maxChildNano {
+					maxChildNano = child.latestNano
+				}
 				children = append(children, child)
 			}
 		}
-		sortWorkspaceNodes(children, strings.HasPrefix(rel, "studies") || strings.HasPrefix(rel, "biblemate"))
-		return WorkspaceNode{ID: filepath.ToSlash(rel), Label: name, Dir: true, Children: children}, true
+		sortWorkspaceNodesByMtime(children)
+		return WorkspaceNode{
+			ID:         filepath.ToSlash(rel),
+			Label:      name,
+			Dir:        true,
+			Children:   children,
+			latestNano: maxChildNano,
+		}, true
 	}
 	if !workspaceFileVisible(rel) {
 		return WorkspaceNode{}, false
 	}
-	return WorkspaceNode{ID: filepath.ToSlash(rel), Label: name}, true
+	return WorkspaceNode{
+		ID:         filepath.ToSlash(rel),
+		Label:      name,
+		latestNano: info.ModTime().UnixNano(),
+	}, true
 }
 
 func workspaceFileVisible(rel string) bool {
@@ -225,22 +245,25 @@ func workspaceFileVisible(rel string) bool {
 	}
 	switch top {
 	case "images":
-		return strings.HasSuffix(base, ".png") || strings.HasSuffix(base, ".jpg") || strings.HasSuffix(base, ".jpeg") || strings.HasSuffix(base, ".md")
+		return strings.HasSuffix(base, ".png") || strings.HasSuffix(base, ".jpg") || strings.HasSuffix(base, ".jpeg") || strings.HasSuffix(base, ".webp") || strings.HasSuffix(base, ".gif") || strings.HasSuffix(base, ".md")
 	case "export":
 		return strings.HasSuffix(base, ".md") || strings.HasSuffix(base, ".docx")
-	case "docs", "studies", "biblemate", "bibles", "notes":
+	case "docs", "studies", "preferences", "biblemate", "bibles", "notes":
 		return strings.HasSuffix(base, ".md")
 	default:
 		return false
 	}
 }
 
-func sortWorkspaceNodes(nodes []WorkspaceNode, reverse bool) {
+func sortWorkspaceNodesByMtime(nodes []WorkspaceNode) {
 	sort.SliceStable(nodes, func(i, j int) bool {
-		if reverse {
-			return nodes[i].Label > nodes[j].Label
+		if nodes[i].Dir != nodes[j].Dir {
+			return nodes[i].Dir
 		}
-		return nodes[i].Label < nodes[j].Label
+		if nodes[i].latestNano != nodes[j].latestNano {
+			return nodes[i].latestNano > nodes[j].latestNano
+		}
+		return strings.ToLower(nodes[i].Label) < strings.ToLower(nodes[j].Label)
 	})
 }
 
@@ -289,12 +312,14 @@ func docFromFile(full string, data []byte) (WorkspaceDoc, error) {
 var agentBibleSchemeRe = regexp.MustCompile(`(?i)bible://([1-3]?[A-Za-z]+)\.(\d+)\.(\d+)`)
 
 func resolveAgentLink(root, href, label, lang string) (AgentLink, error) {
-	for _, candidate := range agentLinkCandidates(href, label) {
-		if looksLikeAgentFile(candidate) {
-			continue
-		}
-		if b, c, v, ok := parseAgentVerse(candidate, lang); ok {
-			return AgentLink{Kind: "bible", Book: b, Chapter: c, Verse: v}, nil
+	if !looksLikeAgentFile(href) {
+		for _, candidate := range agentLinkCandidates(href, label) {
+			if looksLikeAgentFile(candidate) {
+				continue
+			}
+			if b, c, v, ok := parseAgentVerse(candidate, lang); ok {
+				return AgentLink{Kind: "bible", Book: b, Chapter: c, Verse: v}, nil
+			}
 		}
 	}
 	raw := strings.TrimSpace(href)
@@ -311,7 +336,7 @@ func resolveAgentLink(root, href, label, lang string) (AgentLink, error) {
 		}
 		doc, err := readAgentFileLink(root, candidate)
 		if err != nil {
-			return AgentLink{}, err
+			continue
 		}
 		return AgentLink{
 			Kind: "file", FileKind: doc.Kind, Name: doc.Name, Text: doc.Text, Image: doc.Image, Path: doc.Path,
@@ -392,15 +417,35 @@ func looksLikeAgentFile(s string) bool {
 func readAgentFileLink(root, href string) (WorkspaceDoc, error) {
 	home, _ := os.UserHomeDir()
 	rel, _, err := resolveAgentFile(root, href, home)
-	if err != nil || rel == "" {
-		return WorkspaceDoc{}, fmt.Errorf("file not found")
+	if err == nil && rel != "" {
+		if doc, derr := readWorkspaceDoc(root, rel); derr == nil {
+			doc.Path = rel
+			return doc, nil
+		}
 	}
-	doc, err := readWorkspaceDoc(root, rel)
-	if err != nil {
-		return WorkspaceDoc{}, err
+	// Fallback for leading-slash workspace paths (/studies/foo.md) or bare filenames (foo.md)
+	clean := strings.TrimSpace(html.UnescapeString(href))
+	if idx := strings.IndexAny(clean, "?#"); idx >= 0 {
+		clean = clean[:idx]
 	}
-	doc.Path = rel
-	return doc, nil
+	clean = strings.TrimPrefix(strings.ReplaceAll(clean, "\\", "/"), "/")
+	if clean != "" && !strings.Contains(clean, "..") {
+		if strings.Contains(clean, "/") {
+			if doc, derr := readWorkspaceDoc(root, clean); derr == nil {
+				doc.Path = clean
+				return doc, nil
+			}
+		} else {
+			for _, dir := range []string{"studies", "preferences", "notes", "images", "export", "bibles", "biblemate", "docs"} {
+				cand := dir + "/" + clean
+				if doc, derr := readWorkspaceDoc(root, cand); derr == nil {
+					doc.Path = cand
+					return doc, nil
+				}
+			}
+		}
+	}
+	return WorkspaceDoc{}, fmt.Errorf("file not found")
 }
 
 func agentFileKind(path string) bool {
@@ -489,7 +534,28 @@ func saveWorkspaceMarkdown(root, rel, content string) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(full, []byte(content), 0o644)
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		return err
+	}
+	mirrorPreferenceFile(root, rel, content)
+	return nil
+}
+
+func mirrorPreferenceFile(root, rel, content string) {
+	clean := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(rel)), "/")
+	if !strings.HasPrefix(clean, "preferences/") {
+		return
+	}
+	rest := strings.TrimPrefix(clean, "preferences/")
+	if rest == "" || strings.Contains(rest, "/") || strings.Contains(rest, "..") {
+		return
+	}
+	for _, agentDir := range []string{".claude", ".codex", ".grok", ".cursor"} {
+		prefDir := filepath.Join(root, agentDir, "preferences")
+		if info, err := os.Stat(prefDir); err == nil && info.IsDir() {
+			_ = os.WriteFile(filepath.Join(prefDir, rest), []byte(content), 0o644)
+		}
+	}
 }
 
 func workspaceEditable(rel string) bool {
@@ -515,7 +581,7 @@ func workspaceEditable(rel string) bool {
 	if protected[lower] {
 		return false
 	}
-	for _, root := range []string{"biblemate/", "bibles/", "export/", "images/", "notes/"} {
+	for _, root := range []string{"studies/", "preferences/", "biblemate/", "bibles/", "export/", "images/", "notes/"} {
 		if strings.HasPrefix(lower, root) && strings.HasSuffix(lower, ".md") {
 			return true
 		}

@@ -25,7 +25,7 @@
 5. Click the **list icon** (`list`) to open the slide-over **Notes Index** drawer, filter by book/verse or body text, and jump straight to any saved note.
 
 #### 2. Using the Global Notepad & Topic Notes
-1. Open **Notepad** to edit the default persistent scratchpad (`~/accordbible/notes/notepad.md`).
+1. Open **Notepad** to edit the default persistent scratchpad (`~/accordbible/agentic-workspace/notes/notepad.md`).
 2. Click **Add Note** (`note_add`) in the toolbar, enter a filename (e.g., `grace` or `sermon-prep`), and confirm to create a new file under `notes/topics/<name>.md`.
 3. Click the **list icon** (`Topics`) to browse, filter, and switch between **Notepad** and all saved topic notes.
 4. Click the **trash icon** (`delete`) to delete a topic note (the default `notepad.md` uses **Clear notepad** inside the overflow menu instead of delete).
@@ -52,7 +52,7 @@ Optionally synchronize your notes across mobile and desktop devices using your o
 4. **Connect & Sync**: Open **Settings**, paste **Google client ID** and **Google client secret**, and save. Click the **cloud icon** (`cloud`) in **Notes** or **Notepad** to sign in and sync immediately.
 
 ### UI Differences Across Platforms
-- **Desktop**: Notes are stored on disk under `~/accordbible/notes/`. Exports open the native OS Save/Export path and Google Drive sync uses `internal/notes/drive.go` + local OAuth loopback callback.
+- **Desktop**: Notes are stored on disk under `~/accordbible/agentic-workspace/notes/`. Exports open the native OS Save/Export path and Google Drive sync uses `internal/notes/drive.go` + local OAuth loopback callback.
 - **Web**: Notes are stored client-side in browser `IndexedDB` (`accordbible_notes_v1`) with zero server-side note storage, using the exact same canonical paths (`<b>_<c>_<v>.md`, `notepad.md`, `topics/<slug>.md`, `conflicts/<id>-<ts>.md`), `.zip` export/import (`frontend/src/utils/notesZip.ts`), Google Drive JSON wire format, and automatic sync triggers (on load, 2s after save, every 1 min, and on tab focus) as Desktop and Mobile.
 - **Mobile**: Uses the same `NotesTool.vue` UI with a responsive slide-over index drawer (`min(320px, 80%)`) and native OS files (`Documents/biblemate/notes/` on Android; **On My iPhone / iPad → AccordBible → notes/** on iOS). The toolbar hides automatically in minimal reader mode (`bm-minimal-hide`).
 
@@ -80,7 +80,7 @@ Optionally synchronize your notes across mobile and desktop devices using your o
 - **Store state**: `store.noteRevision` (incremented on save/delete/import/sync to refresh markers and linked editors).
 - **Go events (`onGoEvent`)**: `notes-sync` (sync report `{ uploaded, downloaded, removed, conflicts, error? }`) and `notes-updated` (local/remote disk or IndexedDB updates).
 - **Web IndexedDB & localStorage**: Database `accordbible_notes_v1`, version `1`, object store `notes` keyed by canonical `path` (`<b>_<c>_<v>.md`, `notepad.md`, `topics/<slug>.md`, `conflicts/<id>-<YYYYMMDD-HHMMSS>.md`), record shape `{ path, content, updated_at }`. Sync baseline persisted in `localStorage` key `accordbible_notes_sync_state_v1`. Legacy `v_*`/`c_*`/`b_*` records are auto-migrated on load/sync.
-- **Desktop Disk Layout**: `~/accordbible/notes/<b>_<c>_<v>.md`, `<b>_<c>_0.md`, `<b>_0_0.md`, `notepad.md`, `topics/<slug>.md`, `conflicts/<id>-<YYYYMMDD-HHMMSS>.md`.
+- **Desktop Disk Layout**: `~/accordbible/agentic-workspace/notes/<b>_<c>_<v>.md`, `<b>_<c>_0.md`, `<b>_0_0.md`, `notepad.md`, `topics/<slug>.md`, `conflicts/<id>-<YYYYMMDD-HHMMSS>.md`.
 
 ### Go RPC Methods (`callGo<T>(...)`)
 - **Verse/Chapter/Book**: `GetNote(b, c, v)`, `SaveNote(b, c, v, content)`, `GetVerseNote`, `SaveVerseNote`, `GetChapterNote`, `SaveChapterNote`, `GetBookNote`, `SaveBookNote`, `GetChapterNotesVerses(b, c)`, `HasBookNote(b)`, `ListAllNotes()`, `SearchNotes(query)`, `LinkNoteHTML(html)`

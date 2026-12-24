@@ -82,6 +82,7 @@ const AGENT_RPC_METHODS = new Set([
   'GetWorkspaceBackends',
   'GetAgentBackends',
   'GetAgentCatalog',
+  'RunAgentLookup',
   'ClearAgentSession',
   'StreamWorkspacePrompt',
   'CancelAIChat',
@@ -369,14 +370,6 @@ export async function callGo<T = any>(method: string, ...args: any[]): Promise<T
   // 5. Browser-direct Remote Agent Server (accordbible/agents or remote-agent-server-client-app).
   const remote = getRemoteAgentConfig()
   if (remote.url) {
-    if (method === 'RunAgentLookup') {
-      // Try AccordBible Web's local retriever if authorized; otherwise fall back to the remote CLI agent.
-      try {
-        return await rpcFetch<T>('RunAgentLookup', args)
-      } catch {
-        return { direct: false, text: '' } as unknown as T
-      }
-    }
     if (AGENT_RPC_METHODS.has(method)) {
       return await executeRemoteAgentMethod<T>(remote, method, args, (href, label) =>
         rpcFetch('ResolveScriptureLink', [href, label])

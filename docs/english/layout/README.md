@@ -73,7 +73,7 @@ Slide-out navigation containing:
 | Data Type | AccordBible Web | AccordBible Desktop | AccordBible Mobile (Android / iOS) |
 |---|---|---|---|
 | **Settings, Tabs, Bookmarks, Highlights, History** | Browser `localStorage` (`accordbible_web_settings_v1`) | `~/accordbible/accordbible.json` | App data dir (`filesDir/biblemate` or `Documents/biblemate` on Android; Files app `Documents/` on iOS) |
-| **Notes, Notepad & Topic Notes** | Browser `IndexedDB` (`accordbible_notes_v1`, object store `notes`) | Plain Markdown files in `~/accordbible/notes/` | Plain Markdown files inside mobile `notes/` folder |
+| **Notes, Notepad & Topic Notes** | Browser `IndexedDB` (`accordbible_notes_v1`, object store `notes`) | Plain Markdown files in `~/accordbible/agentic-workspace/notes/` | Plain Markdown files inside mobile `notes/` folder |
 | **Access Tokens** (`custom` / `agent`) | Browser `localStorage` (`accordbible_web_custom_token`, `accordbible_web_agent_token`) | Local config (`developer_data_token`) | Local config (`developer_data_token`) |
 | **Google Drive OAuth Session** | Encrypted `HttpOnly; SameSite=Lax` cookie (`accordbible_gdrive`) via Web OAuth callback (`/auth/google/callback`) | Desktop loopback callback (`http://127.0.0.1:33355/auth`) | Mobile OAuth config |
 | **Core Library Modules** | Shared read-only server library managed by operator (`PrepareLibrary` is a no-op; `ListBibleAudio` / `ListInstallableModules` return `[]`) | Downloaded & updated locally in `~/accordbible/data/` | Downloaded locally via Library Setup |

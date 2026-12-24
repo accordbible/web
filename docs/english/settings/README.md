@@ -98,9 +98,12 @@ Stored **only in your browser's `localStorage`** (never sent to server disk):
 
 ### 7. Bring Your Own Agents
 
-Connect directly from your browser to your own remote agent server (Antigravity, Claude Code, Grok Build, or Codex CLI)—no Developer Access Token or API key required on the public web host:
-- **Remote Agent Server URL** (`remote_agent_url`): e.g. `http://192.168.1.x:33356` or `https://...`
+Connect directly from your browser to your own unified remote agent server ([AccordBible Agents](https://github.com/accordbible/agents) on port `33378`, or [Remote Agent Server & Client App](https://github.com/eliranwong/remote-agent-server-client-app) on port `9420`)—no Developer Access Token or API key required on the public web host:
+- **Paste Pairing URI** + **Import URI**: Auto-fills URL and token from `agentapp://connect?url=...&token=...` and tests connectivity.
+- **Remote Agent Server URL** (`remote_agent_url`): e.g. `http://192.168.1.x:33378` or `https://...`
 - **Remote Agent Token (optional)** (`remote_agent_token`): Sent as `Authorization: Bearer <token>` and `?token=` on WebSocket `/events`.
+- **Remote Workspace** (`remote_agent_workspace`): Workspace ID to target (auto-selects `accordbible` when blank).
+- **Test & Load**: Verifies connection and populates available workspaces/CLIs; clearing the URL automatically resets connection status and switches back to built-in web server agents.
 
 ---
 

@@ -86,7 +86,7 @@ On Desktop/remote servers, AccordBible only enables CLIs found in `PATH`, `~/.lo
 On **AccordBible Web**, the server operator must configure Web OAuth credentials and the `/auth/google/callback` redirect URI. Until then, **your notes still work normally** in your browser's `IndexedDB`.
 
 #### What happens if there is a Google Drive sync conflict?
-AccordBible never silently overwrites conflicting edits. On Desktop, conflict copies are saved under `~/accordbible/notes/conflicts/` so you can review and merge both versions safely.
+AccordBible never silently overwrites conflicting edits. On Desktop, conflict copies are saved under `~/accordbible/agentic-workspace/notes/conflicts/` so you can review and merge both versions safely.
 
 ---
 

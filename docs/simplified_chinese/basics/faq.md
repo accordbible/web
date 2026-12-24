@@ -30,10 +30,10 @@ ollama pull paraphrase-multilingual
 ## 笔记与同步
 
 ### 我的笔记存储在哪里？
-所有单节、整章、书卷笔记与全局笔记本均以纯 Markdown 文件存储在 `~/accordbible/notes/`。
+所有单节、整章、书卷笔记与全局笔记本均以纯 Markdown 文件存储在 `~/accordbible/agentic-workspace/notes/`。
 
 ### 若 Google Drive 同步发生冲突会怎么办？
-同心圣经 绝不会静默覆盖冲突的编辑。若本地与云端在同步前均有修改，系统会在 `~/accordbible/notes/conflicts/` 创建冲突备份文件，让您安全地查看并合并内容。关于如何创建 Google 客户端 ID 与客户端密钥的分步指南，详见[笔记、笔记本与 Google Drive 同步](../tools/tool_notes_notepad.md#google-drive-双向同步)。
+同心圣经 绝不会静默覆盖冲突的编辑。若本地与云端在同步前均有修改，系统会在 `~/accordbible/agentic-workspace/notes/conflicts/` 创建冲突备份文件，让您安全地查看并合并内容。关于如何创建 Google 客户端 ID 与客户端密钥的分步指南，详见[笔记、笔记本与 Google Drive 同步](../tools/tool_notes_notepad.md#google-drive-双向同步)。
 
 ---
 

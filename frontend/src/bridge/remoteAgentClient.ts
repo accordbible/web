@@ -25,9 +25,12 @@ export interface RemoteServerInfo {
 }
 
 interface RemoteTreeNode {
-  name: string
-  path: string
-  isDir: boolean
+  id?: string
+  label?: string
+  dir?: boolean
+  name?: string
+  path?: string
+  isDir?: boolean
   readOnly?: boolean
   children?: RemoteTreeNode[]
 }
@@ -43,6 +46,8 @@ interface RemoteFileDoc {
   path: string
   name: string
   kind: string
+  text?: string
+  dataUrl?: string
   content?: string
   size?: number
   modTime?: number
@@ -197,21 +202,27 @@ async function resolveWorkspaceId(cfg: RemoteAgentConfig): Promise<string> {
 
 function convertTreeNodes(nodes: RemoteTreeNode[] | undefined): AccordWorkspaceNode[] {
   if (!Array.isArray(nodes)) return []
-  return nodes.map((n) => ({
-    id: n.path,
-    label: n.name,
-    ...(n.isDir ? { dir: true, children: convertTreeNodes(n.children) } : {}),
-  }))
+  return nodes.map((n) => {
+    const id = n.id || n.path || ''
+    const label = n.label || n.name || id.split('/').pop() || id
+    const isDir = Boolean(n.dir ?? n.isDir)
+    return {
+      id,
+      label,
+      ...(isDir ? { dir: true, children: convertTreeNodes(n.children) } : {}),
+    }
+  })
 }
 
 function convertFileDoc(cfg: RemoteAgentConfig, wsId: string, doc: RemoteFileDoc): AccordWorkspaceDoc {
   const lower = String(doc.name || doc.path || '').toLowerCase()
+  const textBody = doc.text ?? doc.content ?? ''
   if (doc.kind === 'image' || /\.(png|jpe?g|gif|webp|svg)$/.test(lower)) {
     return {
       kind: 'image',
       name: doc.name,
       text: '',
-      image: buildRemoteRawFileURL(cfg.url, cfg.token, wsId, doc.path, false),
+      image: doc.dataUrl || buildRemoteRawFileURL(cfg.url, cfg.token, wsId, doc.path, false),
       path: doc.path,
     }
   }
@@ -219,7 +230,7 @@ function convertFileDoc(cfg: RemoteAgentConfig, wsId: string, doc: RemoteFileDoc
     return {
       kind: lower.endsWith('.docx') ? 'docx' : 'md',
       name: doc.name,
-      text: doc.content || '',
+      text: textBody,
       image: '',
       path: doc.path,
     }
@@ -227,7 +238,7 @@ function convertFileDoc(cfg: RemoteAgentConfig, wsId: string, doc: RemoteFileDoc
   return {
     kind: 'md',
     name: doc.name,
-    text: doc.content || '',
+    text: textBody,
     image: '',
     path: doc.path,
   }
@@ -299,6 +310,25 @@ export async function executeRemoteAgentMethod<T = any>(
         { method: 'GET' }
       )) as T
     }
+    case 'RunAgentLookup': {
+      const query = String(args[0] || '')
+      try {
+        return (await fetchRemoteJSON(
+          cfg.url,
+          cfg.token,
+          `/api/workspaces/${wsEnc}/lookup`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ query }),
+          },
+          60000
+        )) as T
+      } catch {
+        // Generic remote-agent-server-client-app servers don't implement /lookup:
+        // return direct:false so the slash command goes to the remote CLI agent.
+        return { direct: false, text: '' } as unknown as T
+      }
+    }
     case 'StreamWorkspacePrompt': {
       const [streamId, backend, prompt, persona, skill] = args
       await fetchRemoteJSON(
@@ -361,7 +391,11 @@ export async function executeRemoteAgentMethod<T = any>(
     case 'ResolveAgentLink': {
       const href = String(args[0] || '')
       const label = String(args[1] || '')
-      // 1. Scripture link or web URL first (delegated to AccordBible's scripture parser)
+      const trimmedHref = href.trim()
+      if (/^(https?:\/\/|mailto:|\/\/)/i.test(trimmedHref)) {
+        return { kind: 'url', url: trimmedHref.startsWith('//') ? 'https:' + trimmedHref : trimmedHref } as unknown as T
+      }
+      // 1. Scripture link first ONLY when href itself is not a file link
       if (!looksLikeFileLink(href) && !looksLikeFileLink(label)) {
         try {
           const ref = await resolveScriptureFallback(href, label)
@@ -372,30 +406,37 @@ export async function executeRemoteAgentMethod<T = any>(
           // fall through to file check
         }
       }
-      const trimmedHref = href.trim()
-      if (/^(https?:\/\/|mailto:|\/\/)/i.test(trimmedHref)) {
-        return { kind: 'url', url: trimmedHref.startsWith('//') ? 'https:' + trimmedHref : trimmedHref } as unknown as T
+      // 2. Remote workspace file link (try href first, then label fallback)
+      const candidates: string[] = []
+      if (looksLikeFileLink(href)) candidates.push(href)
+      if (looksLikeFileLink(label) && label !== href) candidates.push(label)
+      if (!candidates.length && trimmedHref) candidates.push(trimmedHref)
+      let lastErr: any = null
+      for (const candidate of candidates) {
+        try {
+          const rel = normalizeLinkPath(candidate)
+          const q = new URLSearchParams({ path: rel }).toString()
+          const doc = await fetchRemoteJSON<RemoteFileDoc>(
+            cfg.url,
+            cfg.token,
+            `/api/workspaces/${wsEnc}/file?${q}`,
+            { method: 'GET' },
+            20000
+          )
+          const converted = convertFileDoc(cfg, wsId, doc)
+          return {
+            kind: 'file',
+            file_kind: converted.kind,
+            name: converted.name,
+            text: converted.text,
+            image: converted.image,
+            path: converted.path,
+          } as unknown as T
+        } catch (err) {
+          lastErr = err
+        }
       }
-      // 2. Remote workspace file link
-      const candidate = looksLikeFileLink(href) ? href : looksLikeFileLink(label) ? label : href
-      const rel = normalizeLinkPath(candidate)
-      const q = new URLSearchParams({ path: rel }).toString()
-      const doc = await fetchRemoteJSON<RemoteFileDoc>(
-        cfg.url,
-        cfg.token,
-        `/api/workspaces/${wsEnc}/file?${q}`,
-        { method: 'GET' },
-        20000
-      )
-      const converted = convertFileDoc(cfg, wsId, doc)
-      return {
-        kind: 'file',
-        file_kind: converted.kind,
-        name: converted.name,
-        text: converted.text,
-        image: converted.image,
-        path: converted.path,
-      } as unknown as T
+      throw lastErr || new Error('file not found')
     }
     case 'SaveWorkspaceFile': {
       const rel = String(args[0] || '')

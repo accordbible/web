@@ -26,7 +26,7 @@
         @keydown.enter.prevent="jump"
       />
       <q-badge v-else-if="selectedTopic !== 'notepad'" color="primary">{{ selectedTopic }}</q-badge>
-      <div class="text-subtitle2 ellipsis">{{ isNotepad ? `~/accordbible/notes/${currentTopicRelPath}` : noteKind }}</div>
+      <div class="text-subtitle2 ellipsis">{{ isNotepad ? `~/accordbible/agentic-workspace/notes/${currentTopicRelPath}` : noteKind }}</div>
       <q-space />
       <q-btn flat dense round :icon="reading ? 'edit' : 'visibility'" @click="reading = !reading">
         <q-tooltip>{{ store.t(reading ? 'Edit' : 'Read') }}</q-tooltip>
