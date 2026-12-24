@@ -1,5 +1,6 @@
 .DS_Store
 /accordbible-web
 /bin
-/dist
+frontend/dist
+frontend/dist_copy
 frontend/node_modules
